@@ -1,6 +1,7 @@
 from typing import Optional
 from pydantic import BaseModel, Field
 from datetime import datetime
+from decimal import Decimal
 
 
 class FarmerBase(BaseModel):
@@ -20,6 +21,9 @@ class FarmerBase(BaseModel):
 class FarmerCreate(FarmerBase):
     farmer_code: Optional[str] = None
     organization_id: Optional[int] = None
+    share_count: Optional[int] = Field(None, gt=0)
+    share_value: Optional[Decimal] = Field(None, gt=0)
+    joining_date: Optional[datetime] = None
 
 
 class FarmerUpdate(BaseModel):
@@ -35,6 +39,9 @@ class FarmerUpdate(BaseModel):
     is_shareholder: Optional[bool] = None
     village_id: Optional[int] = None
     is_active: Optional[bool] = None
+    share_count: Optional[int] = Field(None, gt=0)
+    share_value: Optional[Decimal] = Field(None, gt=0)
+    joining_date: Optional[datetime] = None
 
 
 class FarmerResponse(FarmerBase):

@@ -1,14 +1,19 @@
 import { useState, useEffect } from 'react';
 import { procurementService } from '../services/procurementService';
+import { paymentService } from '../services/paymentService';
+import { financeService, FinanceAccount } from '../services/financeService';
 
 interface PaymentFormProps {
   initialData?: any;
-  onSubmit: (data: any) => void;
+  onSubmit: (data: any) => Promise<void> | void;
   onCancel: () => void;
+  submitting?: boolean;
 }
 
-export function PaymentForm({ initialData, onSubmit, onCancel }: PaymentFormProps) {
+export function PaymentForm({ initialData, onSubmit, onCancel, submitting = false }: PaymentFormProps) {
   const [procurements, setProcurements] = useState<any[]>([]);
+  const [payments, setPayments] = useState<any[]>([]);
+  const [accounts, setAccounts] = useState<FinanceAccount[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [formData, setFormData] = useState({
     procurement_id: initialData?.procurement_id || '',
@@ -18,23 +23,34 @@ export function PaymentForm({ initialData, onSubmit, onCancel }: PaymentFormProp
     payment_method: initialData?.payment_method || 'Bank Transfer',
     reference_no: initialData?.reference_no || '',
     status: initialData?.status || 'Pending',
-    remarks: initialData?.remarks || ''
+    remarks: initialData?.remarks || '',
+    debit_account_id: initialData?.debit_account_id || '',
+    cash_bank_account_id: initialData?.cash_bank_account_id || '',
   });
 
   useEffect(() => {
     // Fetch the full list (unfiltered) so an existing payment being edited can
     // still resolve/display its linked procurement even if that procurement
     // has since been disabled. The dropdown itself only offers active ones.
-    procurementService.getProcurements().then(res => {
-      setProcurements(res.data);
-    });
+    Promise.all([procurementService.getProcurements(), paymentService.getPayments(), financeService.accounts()])
+      .then(([procurementRes, paymentRes, accountRes]) => {
+        setProcurements(procurementRes.data);
+        setPayments(paymentRes.data);
+        setAccounts(accountRes.data.filter(account => account.is_active));
+      })
+      .catch(() => setError('Unable to load payment options. Refresh and try again.'));
   }, []);
 
   const selectedProcurement = procurements.find(p => p.id === Number(formData.procurement_id));
 
   const selectableProcurements = procurements.filter(
-    (p: any) => p.is_active || p.id === Number(formData.procurement_id)
+    (p: any) => (p.is_active || p.id === Number(formData.procurement_id)) &&
+      (p.id === Number(formData.procurement_id) || !payments.some(payment =>
+        payment.is_active && payment.status !== 'Voided' && payment.procurement_id === p.id
+      ))
   );
+  const debitAccounts = accounts.filter(account => account.account_type !== 'Income' && account.account_subtype !== 'CASH' && account.account_subtype !== 'BANK' && account.system_key !== 'ACCOUNTS_RECEIVABLE');
+  const cashBankAccounts = accounts.filter(account => account.account_type === 'Asset' && (account.account_subtype === 'CASH' || account.account_subtype === 'BANK'));
 
   const handleProcurementChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const procId = Number(e.target.value);
@@ -53,7 +69,7 @@ export function PaymentForm({ initialData, onSubmit, onCancel }: PaymentFormProp
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
@@ -72,12 +88,22 @@ export function PaymentForm({ initialData, onSubmit, onCancel }: PaymentFormProp
       setError(`Payment amount cannot exceed the procurement total of Rs. ${selectedProcurement.total_amount}.`);
       return;
     }
+    if (formData.status === 'Paid' && (!formData.debit_account_id || !formData.cash_bank_account_id)) {
+      setError('Choose the account category and cash/bank account before recording a paid transaction.');
+      return;
+    }
+    if (formData.status === 'Paid' && Number(formData.debit_account_id) === Number(formData.cash_bank_account_id)) {
+      setError('The debit and cash/bank accounts must be different.');
+      return;
+    }
 
-    onSubmit({
+    await onSubmit({
       ...formData,
       amount: amt,
       farmer_id: Number(formData.farmer_id),
-      procurement_id: Number(formData.procurement_id)
+      procurement_id: Number(formData.procurement_id),
+      debit_account_id: formData.debit_account_id ? Number(formData.debit_account_id) : null,
+      cash_bank_account_id: formData.cash_bank_account_id ? Number(formData.cash_bank_account_id) : null,
     });
   };
 
@@ -197,6 +223,23 @@ export function PaymentForm({ initialData, onSubmit, onCancel }: PaymentFormProp
         </div>
       </div>
 
+      {formData.status === 'Paid' && (
+        <div className="form-grid" style={{ marginTop: '14px' }}>
+          <label className="form-group"><span className="form-label">Debit / account category</span>
+            <select className="form-select" required value={formData.debit_account_id} onChange={e => setFormData({ ...formData, debit_account_id: e.target.value })}>
+              <option value="">Select account</option>
+              {debitAccounts.map(account => <option key={account.id} value={account.id}>{account.account_code} - {account.account_name}</option>)}
+            </select>
+          </label>
+          <label className="form-group"><span className="form-label">Paid from</span>
+            <select className="form-select" required value={formData.cash_bank_account_id} onChange={e => setFormData({ ...formData, cash_bank_account_id: e.target.value })}>
+              <option value="">Select cash or bank</option>
+              {cashBankAccounts.map(account => <option key={account.id} value={account.id}>{account.account_name}</option>)}
+            </select>
+          </label>
+        </div>
+      )}
+
       <div className="form-group" style={{ marginTop: '14px' }}>
         <label className="form-label">Reference / UTR No. <span className="form-label-optional"></span></label>
         <input 
@@ -220,7 +263,7 @@ export function PaymentForm({ initialData, onSubmit, onCancel }: PaymentFormProp
 
       <div className="form-actions" style={{ marginTop: '20px' }}>
         <button type="button" className="btn btn-ghost" onClick={onCancel}>Cancel</button>
-        <button type="submit" className="btn btn-primary">Save Payment</button>
+        <button type="submit" className="btn btn-primary" disabled={submitting}>{submitting ? 'Saving...' : 'Save Payment'}</button>
       </div>
     </form>
   );

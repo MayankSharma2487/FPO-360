@@ -6,7 +6,7 @@ interface AccountantData {
   revenue: number
   expenses: number
   outstanding_payments: number
-  loans: number
+  loans: number | null
 }
 
 const CARDS = [
@@ -133,7 +133,7 @@ export default function AccountantDashboard() {
                 <span className="stat-label">{card.label}</span>
               </div>
               <div className="stat-value" style={{ color: card.accent }}>
-                {data ? formatCurrency(data[card.key]) : '₹0'}
+                {data?.[card.key] == null ? '—' : formatCurrency(data[card.key] as number)}
               </div>
               <div className="stat-description">{card.description}</div>
               <div className="stat-accent-bar" style={{ background: card.accent }} />

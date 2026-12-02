@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { farmerService } from '../services/farmerService';
+import { getApiErrorMessage } from '../utils/errors';
 
 interface ShareholderFormProps {
   initialData?: any;
@@ -26,6 +27,7 @@ export const ShareholderForm: React.FC<ShareholderFormProps> = ({
   const [farmers, setFarmers] = useState<any[]>([]);
   const [totalCapital, setTotalCapital] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     const loadFarmers = async () => {
@@ -46,9 +48,12 @@ export const ShareholderForm: React.FC<ShareholderFormProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setError('');
     setLoading(true);
     try {
       await onSubmit({ ...formData, total_share_capital: totalCapital });
+    } catch (e) {
+      setError(getApiErrorMessage(e, 'Unable to save shareholder'));
     } finally {
       setLoading(false);
     }
@@ -56,6 +61,7 @@ export const ShareholderForm: React.FC<ShareholderFormProps> = ({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
+      {error && <div className="form-error" role="alert">{error}</div>}
       <div className="form-group">
         <label className="form-label">Farmer <span className="text-red-500">*</span></label>
         <select

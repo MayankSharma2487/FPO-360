@@ -30,11 +30,13 @@ class ShareholderUpdate(BaseModel):
 class ShareholderResponse(BaseModel):
     id: int
     shareholder_no: str
-    share_certificate_no: str
+    # Both columns are nullable in the model and in migration 0005; a shareholder
+    # without a certificate number or joining date must still serialize.
+    share_certificate_no: Optional[str] = None
     share_count: int
     share_value: Decimal
     total_share_capital: Decimal
-    joining_date: date
+    joining_date: Optional[date] = None
     is_active: bool
 
     farmer_id: int

@@ -1,6 +1,14 @@
-import { useEffect, useState } from 'react'
+﻿import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { Sprout, Wheat, LandPlot, Banknote } from 'lucide-react'
 import api from '../services/api'
 import { useAuth } from '../context/AuthContext'
+import {
+  formatINRCurrency,
+  formatProcurementQuantity,
+  PROCUREMENT_DISPLAY_UNITS,
+  type ProcurementDisplayUnit,
+} from '../utils/dashboardFormatting.js'
 
 interface FPOAdminData {
   total_farmers: number
@@ -79,6 +87,7 @@ const CARDS: DashboardCard[] = [
     label: 'Procurement Value',
     description: 'Total Value',
     accent: '#14b8a6',
+    icon: <Banknote size={22} />,
   },
   {
     key: 'sales_this_month',
@@ -109,20 +118,21 @@ const CARDS: DashboardCard[] = [
     label: 'Total Crops',
     description: 'Available crops',
     accent: '#22d3ee',
-    icon: '⚜️',
+    icon: <Sprout size={22} />,
   },
   {
     key: 'total_farmer_crops',
     label: 'Farmer Crops',
     description: 'Crop records',
     accent: '#eab308',
-    icon: '☘️',
+    icon: <Wheat size={22} />,
   },
   {
     key: 'total_acreage',
     label: 'Total Acreage',
     description: 'Cultivated land',
     accent: '#c026d3',
+    icon: <LandPlot size={22} />,
   },
 ]
 
@@ -131,7 +141,7 @@ export default function FPOAdminDashboard() {
   const [data, setData] = useState<FPOAdminData | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
-  const [quantityUnit, setQuantityUnit] = useState<'KG' | 'QT' | 'MT'>('KG')
+  const [quantityUnit, setQuantityUnit] = useState<ProcurementDisplayUnit>('KG')
 
   useEffect(() => {
     api
@@ -144,34 +154,12 @@ export default function FPOAdminDashboard() {
   const hour = new Date().getHours()
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
 
-  /**
-   * CONVERT: Convert KG value for display based on selected unit
-   * 
-   * Dashboard APIs return KG. Frontend converts for display only.
-   * 
-   * Conversions:
-   * - KG: value / 1 = value
-   * - QT: value / 100
-   * - MT: value / 1000
-   */
-  const convertQuantityForDisplay = (valueInKg: number, unit: 'KG' | 'QT' | 'MT'): number => {
-    if (unit === 'QT') {
-      return valueInKg / 100  // 1 QUINTAL = 100 KG
-    } else if (unit === 'MT') {
-      return valueInKg / 1000  // 1 METRIC TON = 1000 KG
-    } else {
-      return valueInKg  // KG
-    }
-  }
-
   const formatValue = (key: keyof FPOAdminData, value: any) => {
     if (key === 'total_procurement_quantity') {
-      const convertedValue = convertQuantityForDisplay(value ?? 0, quantityUnit)
-      const unitLabel = quantityUnit === 'QT' ? 'QT' : quantityUnit === 'MT' ? 'MT' : 'KG'
-      return `${convertedValue.toFixed(2)} ${unitLabel}`
+      return formatProcurementQuantity(value, quantityUnit)
     }
     if (key === 'total_procurement_value') {
-      return `₹${Number(value ?? 0).toLocaleString('en-IN')}`
+      return formatINRCurrency(value)
     }
     return value ?? 0
   }
@@ -184,7 +172,7 @@ export default function FPOAdminDashboard() {
             <h2 className="page-title">{greeting}, {user?.full_name?.split(' ')[0] ?? 'Admin'}</h2>
             <p className="page-subtitle">Your FPO operations dashboard.</p>
           </div>
-          <div className="page-badge">{user?.role?.name ?? '—'}</div>
+          <div className="page-badge">{user?.role?.name ?? 'â€”'}</div>
         </div>
         <section>
           <h3 className="section-title">Overview</h3>
@@ -209,22 +197,7 @@ export default function FPOAdminDashboard() {
           <h2 className="page-title">{greeting}, {user?.full_name?.split(' ')[0] ?? 'Admin'}</h2>
           <p className="page-subtitle">Your FPO operations dashboard.</p>
         </div>
-        <div className="flex items-center gap-3">
-          {/* UNIT SELECTOR: Global selector for procurement quantity display */}
-          <div className="unit-selector-wrapper">
-            <label className="unit-selector-label">Unit:</label>
-            <select
-              value={quantityUnit}
-              onChange={(e) => setQuantityUnit(e.target.value as 'KG' | 'QT' | 'MT')}
-              className="unit-selector"
-            >
-              <option value="KG">KG</option>
-              <option value="QT">Quintal</option>
-              <option value="MT">Metric Ton</option>
-            </select>
-          </div>
-          <div className="page-badge">{user?.role?.name ?? '—'}</div>
-        </div>
+        <div className="page-badge">{user?.role?.name ?? 'â€”'}</div>
       </div>
 
       <section>
@@ -232,11 +205,27 @@ export default function FPOAdminDashboard() {
         <div className="cards-grid">
           {CARDS.map((card) => (
             <div key={card.key} className="stat-card" style={{ '--accent': card.accent } as React.CSSProperties}>
-              <div className="stat-card-header">
+              <div className={`stat-card-header ${card.key === 'total_procurement_quantity' ? 'procurement-card-header' : ''}`}>
                 <div className="stat-icon" style={{ color: card.accent }}>
                   {card.icon}
                 </div>
                 <span className="stat-label">{card.label}</span>
+                {card.key === 'total_procurement_quantity' && (
+                  <div className="unit-selector-wrapper dashboard-procurement-unit">
+                    <label className="unit-selector-label" htmlFor="fpo-procurement-unit">Unit:</label>
+                    <select
+                      id="fpo-procurement-unit"
+                      aria-label="Procurement quantity unit"
+                      value={quantityUnit}
+                      onChange={(event) => setQuantityUnit(event.target.value as ProcurementDisplayUnit)}
+                      className="unit-selector"
+                    >
+                      {PROCUREMENT_DISPLAY_UNITS.map((unit) => (
+                        <option key={unit.value} value={unit.value}>{unit.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
               <div className="stat-value" style={{ color: card.accent }}>
                 {formatValue(card.key, data?.[card.key])}
@@ -253,15 +242,15 @@ export default function FPOAdminDashboard() {
         <div className="quick-grid">
           {[
             { label: 'Farmers', sub: 'Manage farmer records', path: '/farmers' },
-            { label: 'Procurement', sub: 'Track procurement', path: '/procurements' },
+            { label: 'Procurement', sub: 'Track procurement', path: '/procurement' },
             { label: 'Inventory', sub: 'Manage stock', path: '/inventory' },
             { label: 'Finance', sub: 'View financial reports', path: '/finance' },
           ].map((item) => (
-            <a key={item.path} href={item.path} className="quick-card">
+            <Link key={item.path} to={item.path} className="quick-card">
               <span className="quick-label">{item.label}</span>
               <span className="quick-sub">{item.sub}</span>
-              <span className="quick-arrow">→</span>
-            </a>
+              <span className="quick-arrow">â†’</span>
+            </Link>
           ))}
         </div>
       </section>

@@ -7,6 +7,7 @@ from app.repositories.shareholder_repository import ShareholderRepository
 from app.repositories.farmer_repository import FarmerRepository
 from app.repositories.organization_repository import OrganizationRepository
 from app.schemas.shareholder import ShareholderCreate, ShareholderUpdate
+from app.services.code_allocator import next_global_code
 
 
 class ShareholderService:
@@ -41,17 +42,9 @@ class ShareholderService:
 
         # Auto-generate shareholder_no
         if not getattr(payload, 'shareholder_no', None) or str(payload.shareholder_no).strip() == "":
-            existing_max = self.db.query(Shareholder).filter(
-                Shareholder.organization_id == payload.organization_id
-            ).order_by(Shareholder.shareholder_no.desc()).first()
-
-            num = 1
-            if existing_max and existing_max.shareholder_no.startswith("SH-"):
-                try:
-                    num = int(existing_max.shareholder_no.split("-")[1]) + 1
-                except:
-                    num = 1
-            payload.shareholder_no = f"SH-{num:05d}"
+            payload.shareholder_no = next_global_code(
+                self.db, Shareholder.shareholder_no, "SH-", 0x46504F0000000002
+            )
 
         # Calculate total capital
         total_capital = Decimal(payload.share_count) * Decimal(payload.share_value)
@@ -67,7 +60,16 @@ class ShareholderService:
             farmer_id=payload.farmer_id,
             organization_id=payload.organization_id,
         )
-        return self.repo.create(new_shareholder)
+        try:
+            self.repo.create(new_shareholder, commit=False)
+            farmer.is_shareholder = True
+            farmer.shareholder_no = new_shareholder.shareholder_no
+            self.db.commit()
+            self.db.refresh(new_shareholder)
+            return new_shareholder
+        except Exception:
+            self.db.rollback()
+            raise
 
     def update_shareholder(self, shareholder_id: int, payload: ShareholderUpdate, current_user) -> Shareholder:
         shareholder = self.repo.get_by_id(shareholder_id)
@@ -90,7 +92,18 @@ class ShareholderService:
         if not shareholder:
             raise HTTPException(status_code=404, detail="Shareholder not found")
         self._check_permission(current_user, shareholder.organization_id)
-        return self.repo.toggle_active(shareholder, is_active)
+        farmer = self.farmer_repo.get_by_id(shareholder.farmer_id)
+        try:
+            self.repo.toggle_active(shareholder, is_active, commit=False)
+            if farmer:
+                farmer.is_shareholder = is_active
+                farmer.shareholder_no = shareholder.shareholder_no
+            self.db.commit()
+            self.db.refresh(shareholder)
+            return shareholder
+        except Exception:
+            self.db.rollback()
+            raise
 
     def list_shareholders(self, current_user):
         if current_user.role.name == "Super Admin":

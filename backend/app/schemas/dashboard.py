@@ -43,14 +43,14 @@ class ManagerDashboard(BaseModel):
     farmer_registrations: int
     village_coverage: int
     procurement_activities: int
-    pending_tasks: int
+    pending_tasks: int | None
 
 
 class AccountantDashboard(BaseModel):
     revenue: float
     expenses: float
     outstanding_payments: float
-    loans: float
+    loans: float | None
 
 
 class ViewerDashboard(BaseModel):

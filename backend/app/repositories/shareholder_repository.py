@@ -8,10 +8,12 @@ class ShareholderRepository:
     def __init__(self, db: Session):
         self.db = db
 
-    def create(self, shareholder: Shareholder) -> Shareholder:
+    def create(self, shareholder: Shareholder, commit: bool = True) -> Shareholder:
         self.db.add(shareholder)
-        self.db.commit()
-        self.db.refresh(shareholder)
+        self.db.flush()
+        if commit:
+            self.db.commit()
+            self.db.refresh(shareholder)
         return shareholder
 
     def get_by_id(self, shareholder_id: int) -> Optional[Shareholder]:
@@ -40,6 +42,12 @@ class ShareholderRepository:
             Shareholder.organization_id == organization_id
         ).count()
 
+    def count_active_by_organization(self, organization_id: int) -> int:
+        return self.db.query(Shareholder).filter(
+            Shareholder.organization_id == organization_id,
+            Shareholder.is_active.is_(True),
+        ).count()
+
     def update(self, shareholder: Shareholder, data: dict) -> Shareholder:
         for key, value in data.items():
             if value is not None:
@@ -48,8 +56,10 @@ class ShareholderRepository:
         self.db.refresh(shareholder)
         return shareholder
 
-    def toggle_active(self, shareholder: Shareholder, is_active: bool) -> Shareholder:
+    def toggle_active(self, shareholder: Shareholder, is_active: bool, commit: bool = True) -> Shareholder:
         shareholder.is_active = is_active
-        self.db.commit()
-        self.db.refresh(shareholder)
+        self.db.flush()
+        if commit:
+            self.db.commit()
+            self.db.refresh(shareholder)
         return shareholder

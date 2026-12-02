@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from app.auth.dependencies import require_roles
 from app.database.database import get_db
 from app.models.user import User
-from app.schemas.journal import JournalCreate, JournalOut, JournalVoid
+from app.schemas.journal import JournalCreate, JournalOut, JournalVoid, JournalReverse
 from app.services.journal_service import JournalService
 
 router = APIRouter(prefix="/finance/journals", tags=["Journals"])
@@ -29,3 +29,19 @@ def journal(id: int, db: Session = Depends(get_db), user: User = Depends(require
 @router.patch("/{id}/void", response_model=JournalOut)
 def void_journal(id: int, p: JournalVoid, db: Session = Depends(get_db), user: User = Depends(require_roles(*WRITE))):
     return JournalService(db).void(user, id, p.void_reason)
+
+@router.post("/{id}/reverse", response_model=JournalOut)
+def reverse_journal(
+    id: int,
+    p: JournalReverse,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles(*WRITE))
+):
+    return JournalService(db).reverse(
+        user,
+        id,
+        p.reversal_reason,
+        p.reversal_date,
+        idempotency_key=p.idempotency_key,
+        commit=True,
+    )

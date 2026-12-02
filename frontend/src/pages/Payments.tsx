@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { RoleGuard } from '../components/RoleGuard';
 import { PaymentForm } from '../components/PaymentForm';
@@ -14,6 +14,7 @@ export default function Payments() {
   const [search, setSearch] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [editingRecord, setEditingRecord] = useState<any | null>(null);
+  const idempotencyKey = useRef<string | null>(null);
 
   const loadPayments = async () => {
     setLoading(true);
@@ -32,7 +33,7 @@ export default function Payments() {
   }, []);
 
   const totalPayments = payments.length;
-  const totalPaid = payments.filter(p => p.status === 'Paid').reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+  const totalPaid = payments.filter(p => p.status === 'Paid' && p.is_active).reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
   const totalPending = payments.filter(p => p.status === 'Pending').reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
 
   const formatCurrency = (amount: any) => {
@@ -57,6 +58,18 @@ export default function Payments() {
     }
   };
 
+  const handleVoid = async (paymentId: number) => {
+    const reason = window.prompt('Enter the reason for voiding this posted payment:')?.trim();
+    if (!reason) return;
+    try {
+      await paymentService.voidPayment(paymentId, reason);
+      setSuccess('Payment journal voided. The original record remains in history.');
+      loadPayments();
+    } catch (err: any) {
+      setError(err?.response?.data?.detail || 'Unable to void payment');
+    }
+  };
+
   return (
     <RoleGuard allowedRoles={['Super Admin', 'FPO Admin', 'Manager', 'Accountant']}>
       <div className="page-wrapper">
@@ -66,7 +79,7 @@ export default function Payments() {
             <p className="page-subtitle">Manage farmer payments</p>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <button onClick={() => { setEditingRecord(null); setShowForm(true); }} className="btn btn-primary">
+          <button onClick={() => { idempotencyKey.current = null; setEditingRecord(null); setShowForm(true); }} className="btn btn-primary">
               New Payment
             </button>
           </div>
@@ -135,7 +148,7 @@ export default function Payments() {
                         <td>{new Date(p.payment_date).toLocaleDateString('en-IN')}</td>
                         <td>{p.payment_method}</td>
                         <td>
-                          <span className={`status-pill ${p.status === 'Paid' ? 'status-pill--active' : 'status-pill--pending'}`}>
+                          <span className={`status-pill ${p.status === 'Paid' ? 'status-pill--active' : p.status === 'Voided' ? 'status-pill--inactive' : 'status-pill--pending'}`}>
                             {p.status}
                           </span>
                         </td>
@@ -143,12 +156,12 @@ export default function Payments() {
                           <ActionsMenu
                             actions={[
                               { label: 'View Details', onClick: () => navigate(`/payments/${p.id}`, { state: { record: p } }) },
-                              { label: 'Edit', onClick: () => { setEditingRecord(p); setShowForm(true); } },
-                              {
-                                label: p.is_active ? 'Disable Record' : 'Enable Record',
-                                variant: p.is_active ? 'danger' : 'success',
-                                onClick: () => handleToggle(p.id, p.is_active),
-                              },
+                            ...(p.journal_entry_id
+                              ? [{ label: 'Void posted payment', variant: 'danger' as const, onClick: () => handleVoid(p.id) }]
+                              : [
+                                  { label: 'Edit', onClick: () => { setEditingRecord(p); setShowForm(true); } },
+                                  { label: p.is_active ? 'Disable Record' : 'Enable Record', variant: p.is_active ? 'danger' as const : 'success' as const, onClick: () => handleToggle(p.id, p.is_active) },
+                                ]),
                             ]}
                           />
                         </td>
@@ -179,7 +192,9 @@ export default function Payments() {
                         await paymentService.updatePayment(editingRecord.id, data);
                         setSuccess('Payment updated successfully');
                       } else {
-                        await paymentService.createPayment(data);
+                        idempotencyKey.current ??= crypto.randomUUID();
+                        await paymentService.createPayment(data, idempotencyKey.current);
+                        idempotencyKey.current = null;
                         setSuccess('Payment created successfully');
                       }
                       setShowForm(false);
