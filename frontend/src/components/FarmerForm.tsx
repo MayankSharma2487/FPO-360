@@ -26,6 +26,9 @@ export const FarmerForm: React.FC<FarmerFormProps> = ({
     land_holding_acres: initialData?.land_holding_acres || '',
     farmer_category: initialData?.farmer_category || '',
     is_shareholder: initialData?.is_shareholder || false,
+    share_count: '',
+    share_value: '',
+    joining_date: '',
     village_id: initialData?.village_id || '',
     organization_id: initialData?.organization_id || 1,
   });
@@ -62,6 +65,9 @@ export const FarmerForm: React.FC<FarmerFormProps> = ({
             : Number(formData.land_holding_acres),
         date_of_birth: formData.date_of_birth === '' ? null : formData.date_of_birth,
         village_id: formData.village_id === '' ? null : formData.village_id,
+        share_count: formData.is_shareholder && formData.share_count !== '' ? Number(formData.share_count) : null,
+        share_value: formData.is_shareholder && formData.share_value !== '' ? Number(formData.share_value) : null,
+        joining_date: formData.is_shareholder && formData.joining_date ? formData.joining_date : null,
       };
       await onSubmit(payload);
     } finally {
@@ -199,6 +205,24 @@ export const FarmerForm: React.FC<FarmerFormProps> = ({
         />
         <label>Is Shareholder</label>
       </div>
+
+      {formData.is_shareholder && (
+        <div className="form-grid">
+          <div className="form-group">
+            <label className="form-label">Share Count <span className="text-red-500">*</span></label>
+            <input type="number" min="1" step="1" required className="form-input" value={formData.share_count} onChange={e => setFormData({ ...formData, share_count: e.target.value })} />
+          </div>
+          <div className="form-group">
+            <label className="form-label">Share Value <span className="text-red-500">*</span></label>
+            <input type="number" min="0.01" step="0.01" required className="form-input" value={formData.share_value} onChange={e => setFormData({ ...formData, share_value: e.target.value })} />
+          </div>
+          <div className="form-group">
+            <label className="form-label">Shareholder Joining Date</label>
+            <input type="date" className="form-input" value={formData.joining_date} onChange={e => setFormData({ ...formData, joining_date: e.target.value })} />
+          </div>
+          {initialData?.is_shareholder && <p className="form-hint" style={{ gridColumn: '1 / -1' }}>Existing share details are retained when these values are left blank.</p>}
+        </div>
+      )}
 
       {isSuperAdmin && (
         <div className="form-group">

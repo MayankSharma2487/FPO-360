@@ -29,6 +29,7 @@ import ChartOfAccounts from './pages/ChartOfAccounts';
 import Journals from './pages/Journals';
 import GeneralLedger from './pages/GeneralLedger';
 import TrialBalance from './pages/TrialBalance';
+import FinanceVouchers from './pages/FinanceVouchers';
 import Licenses from './pages/Licenses';
 import Reports from './pages/Reports';
 import Settings from './pages/Settings';
@@ -101,6 +102,7 @@ export default function App() {
             <Route path="finance/journals" element={<Journals />} />
             <Route path="finance/general-ledger" element={<GeneralLedger />} />
             <Route path="finance/trial-balance" element={<TrialBalance />} />
+            <Route path="finance/vouchers" element={<FinanceVouchers />} />
             <Route path="licenses" element={<Licenses />} />
             <Route path="reports" element={<Reports />} />
             <Route path="settings" element={<Settings />} />

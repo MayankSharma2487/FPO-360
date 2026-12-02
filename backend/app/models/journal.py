@@ -5,7 +5,7 @@ from app.database.database import Base
 
 class JournalEntry(Base):
     __tablename__ = "journal_entries"
-    __table_args__ = (UniqueConstraint("organization_id", "journal_no", name="uq_journal_org_no"), UniqueConstraint("id", "organization_id", name="uq_journal_id_org"), ForeignKeyConstraint(["financial_year_id", "organization_id"], ["financial_years.id", "financial_years.organization_id"], name="fk_journal_financial_year_org"), CheckConstraint("source_type IN ('MANUAL','OPENING')", name="ck_journal_source_type"), CheckConstraint("source_id IS NULL", name="ck_journal_source_id"), CheckConstraint("status IN ('Draft','Posted','Void')", name="ck_journal_status"), Index("ix_journal_org_status_date", "organization_id", "status", "entry_date"), Index("ix_journal_org_fy_date", "organization_id", "financial_year_id", "entry_date"))
+    __table_args__ = (UniqueConstraint("organization_id", "journal_no", name="uq_journal_org_no"), UniqueConstraint("id", "organization_id", name="uq_journal_id_org"), UniqueConstraint("organization_id", "idempotency_key", name="uq_journal_org_idempotency"), ForeignKeyConstraint(["financial_year_id", "organization_id"], ["financial_years.id", "financial_years.organization_id"], name="fk_journal_financial_year_org"), CheckConstraint("source_type IN ('MANUAL','OPENING')", name="ck_journal_source_type"), CheckConstraint("source_id IS NULL", name="ck_journal_source_id"), CheckConstraint("status IN ('Draft','Posted','Void')", name="ck_journal_status"), CheckConstraint("voucher_type IN ('MANUAL','RECEIPT','PAYMENT','CONTRA','OPENING')", name="ck_journal_voucher_type"), Index("ix_journal_org_status_date", "organization_id", "status", "entry_date"), Index("ix_journal_org_fy_date", "organization_id", "financial_year_id", "entry_date"))
     id = Column(Integer, primary_key=True)
     organization_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
     journal_no = Column(String(30), nullable=False)
@@ -14,6 +14,11 @@ class JournalEntry(Base):
     narration = Column(Text, nullable=False)
     source_type = Column(String(30), nullable=False)
     source_id = Column(Integer)
+    voucher_type = Column(String(20), nullable=False, server_default="MANUAL")
+    payment_method = Column(String(30))
+    reference_number = Column(String(100))
+    idempotency_key = Column(String(128))
+    idempotency_hash = Column(String(64))
     status = Column(String(10), nullable=False, server_default="Draft")
     created_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"))
     voided_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"))

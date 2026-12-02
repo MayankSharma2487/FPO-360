@@ -83,8 +83,8 @@ export default function Users() {
   const handleResetPassword = async (id: number) => {
     if (!confirm('Reset password for this user?')) return;
     try {
-      await userService.resetPassword(id);
-      alert('Password reset successful.');
+      const response = await userService.resetPassword(id);
+      alert(`${response.data.message}\n\nTemporary password: ${response.data.temporary_password}`);
       loadUsers();
     } catch (err) {
       alert('Failed to reset password');

@@ -20,6 +20,11 @@ class JournalRepository:
             query = query.options(joinedload(JournalEntry.lines))
         return query.first()
 
+    def get_by_idempotency_key(self, organization_id: int, key: str):
+        return self.db.query(JournalEntry).options(joinedload(JournalEntry.lines)).filter_by(
+            organization_id=organization_id, idempotency_key=key
+        ).first()
+
     def active_accounts(self, organization_id: int, account_ids):
         return self.db.query(Account).filter(Account.organization_id == organization_id,
             Account.id.in_(account_ids)).with_for_update(read=True).all()
