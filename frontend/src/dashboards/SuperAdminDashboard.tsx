@@ -1,6 +1,12 @@
 import { useEffect, useState } from 'react'
 import api from '../services/api'
 import { useAuth } from '../context/AuthContext'
+import {
+  formatINRCurrency,
+  formatProcurementQuantity,
+  PROCUREMENT_DISPLAY_UNITS,
+  type ProcurementDisplayUnit,
+} from '../utils/dashboardFormatting.js'
 
 interface SuperAdminData {
   total_organizations: number
@@ -146,7 +152,7 @@ export default function SuperAdminDashboard() {
   const [data, setData] = useState<SuperAdminData | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
-  const [quantityUnit, setQuantityUnit] = useState<'KG' | 'QT' | 'MT'>('KG')
+  const [quantityUnit, setQuantityUnit] = useState<ProcurementDisplayUnit>('KG')
 
   useEffect(() => {
     api
@@ -170,24 +176,12 @@ export default function SuperAdminDashboard() {
    * - QT: value / 100
    * - MT: value / 1000
    */
-  const convertQuantityForDisplay = (valueInKg: number, unit: 'KG' | 'QT' | 'MT'): number => {
-    if (unit === 'QT') {
-      return valueInKg / 100  // 1 QUINTAL = 100 KG
-    } else if (unit === 'MT') {
-      return valueInKg / 1000  // 1 METRIC TON = 1000 KG
-    } else {
-      return valueInKg  // KG
-    }
-  }
-
   const formatValue = (key: keyof SuperAdminData, value: any) => {
     if (key === 'total_procurement_quantity') {
-      const convertedValue = convertQuantityForDisplay(value ?? 0, quantityUnit)
-      const unitLabel = quantityUnit === 'QT' ? 'QT' : quantityUnit === 'MT' ? 'MT' : 'KG'
-      return `${convertedValue.toFixed(2)} ${unitLabel}`
+      return formatProcurementQuantity(value, quantityUnit)
     }
     if (key === 'total_procurement_value') {
-      return `₹${Number(value ?? 0).toLocaleString('en-IN')}`
+      return formatINRCurrency(value)
     }
     return value ?? 0
   }
@@ -227,22 +221,7 @@ export default function SuperAdminDashboard() {
           </h2>
           <p className="page-subtitle">Platform overview • Real-time metrics</p>
         </div>
-        <div className="flex items-center gap-3">
-          {/* UNIT SELECTOR: Global selector for procurement quantity display */}
-          <div className="unit-selector-wrapper">
-              <label className="unit-selector-label">Unit:</label>
-              <select
-                value={quantityUnit}
-                onChange={(e) => setQuantityUnit(e.target.value as 'KG' | 'QT' | 'MT')}
-                className="unit-selector"
-              >
-                <option value="KG">KG</option>
-                <option value="QT">Quintal</option>
-                <option value="MT">Metric Ton</option>
-              </select>
-            </div>
-          <div className="page-badge">Super Admin</div>
-        </div>
+        <div className="page-badge">Super Admin</div>
       </div>
 
       <section>
@@ -254,11 +233,27 @@ export default function SuperAdminDashboard() {
               className="stat-card"
               style={{ '--accent': card.accent } as React.CSSProperties}
             >
-              <div className="stat-card-header">
+              <div className={`stat-card-header ${card.key === 'total_procurement_quantity' ? 'procurement-card-header' : ''}`}>
                 <div className="stat-icon" style={{ color: card.accent }}>
                   {card.icon}
                 </div>
                 <span className="stat-label">{card.label}</span>
+                {card.key === 'total_procurement_quantity' && (
+                  <div className="unit-selector-wrapper dashboard-procurement-unit">
+                    <label className="unit-selector-label" htmlFor="super-admin-procurement-unit">Unit:</label>
+                    <select
+                      id="super-admin-procurement-unit"
+                      aria-label="Procurement quantity unit"
+                      value={quantityUnit}
+                      onChange={(event) => setQuantityUnit(event.target.value as ProcurementDisplayUnit)}
+                      className="unit-selector"
+                    >
+                      {PROCUREMENT_DISPLAY_UNITS.map((unit) => (
+                        <option key={unit.value} value={unit.value}>{unit.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
               <div className="stat-value" style={{ color: card.accent }}>
                 {loading ? '—' : formatValue(card.key as keyof SuperAdminData, (data as any)[card.key])}

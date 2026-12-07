@@ -4,6 +4,7 @@ import { ShareholderForm } from '../components/ShareholderForm';
 import { shareholderService } from '../services/shareholderService';
 import { ActionsMenu } from '../components/ActionsMenu';
 import { useAuth } from '../context/AuthContext';
+import { getApiErrorMessage } from '../utils/errors';
 
 interface Shareholder {
   id: number;
@@ -43,11 +44,12 @@ export default function Shareholders() {
 
   const loadShareholders = async () => {
     setLoading(true);
+    setError(null);
     try {
       const res = await shareholderService.getShareholders();
       setShareholders(res.data);
     } catch (err: any) {
-      setError(err?.response?.data?.detail || 'Failed to load shareholders');
+      setError(getApiErrorMessage(err, 'Failed to load shareholders'));
     } finally {
       setLoading(false);
     }
@@ -130,7 +132,7 @@ export default function Shareholders() {
               <div key={i} className="skeleton-row" />
             ))}
           </div>
-        ) : (
+        ) : error && shareholders.length === 0 ? null : (
           <div className="table-wrapper">
             <div className="table-scroll">
               <table className="data-table">
@@ -244,20 +246,16 @@ export default function Shareholders() {
                   initialData={editingShareholder}
                   isSuperAdmin={isSuperAdmin}
                   onSubmit={async (data) => {
-                    try {
-                      if (editingShareholder?.id) {
-                        await shareholderService.updateShareholder(editingShareholder.id, data);
-                        setSuccess('Shareholder updated successfully');
-                      } else {
-                        await shareholderService.createShareholder(data);
-                        setSuccess('Shareholder created successfully');
-                      }
-                      setShowForm(false);
-                      setTimeout(() => setSuccess(null), 3000);
-                      loadShareholders();
-                    } catch (err: any) {
-                      setError(err?.response?.data?.detail || 'Failed to save shareholder');
+                    if (editingShareholder?.id) {
+                      await shareholderService.updateShareholder(editingShareholder.id, data);
+                      setSuccess('Shareholder updated successfully');
+                    } else {
+                      await shareholderService.createShareholder(data);
+                      setSuccess('Shareholder created successfully');
                     }
+                    setShowForm(false);
+                    setTimeout(() => setSuccess(null), 3000);
+                    loadShareholders();
                   }}
                   onCancel={() => setShowForm(false)}
                 />

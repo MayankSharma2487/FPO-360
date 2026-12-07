@@ -44,6 +44,7 @@ def get_farmer(
         raise HTTPException(status_code=404, detail="Farmer not found")
     if current_user.role.name != "Super Admin" and farmer.organization_id != current_user.organization_id:
         raise HTTPException(status_code=403, detail="Access denied")
+    farmer.village_name = farmer.village.village_name if farmer.village else None
     return farmer
 
 

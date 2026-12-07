@@ -11,6 +11,7 @@ from app.schemas.procurement import ProcurementCreate, ProcurementUpdate
 from app.repositories.inventory_repository import InventoryRepository
 from app.services.inventory_posting_service import InventoryPostingService
 from app.services.request_idempotency_service import RequestIdempotencyService
+from app.services.code_allocator import next_global_code
 
 
 class ProcurementService:
@@ -26,16 +27,10 @@ class ProcurementService:
     def _generate_procurement_no(self, organization_id: int) -> str:
         """Generate unique procurement number in format PR-YYYY-00001"""
         year = datetime.now().year
-        latest = self.repo.get_latest_by_org(organization_id)
-        if not latest or not latest.procurement_no.startswith(f"PR-{year}"):
-            return f"PR-{year}-00001"
-        
-        last_no = latest.procurement_no
-        try:
-            num = int(last_no.split('-')[2])
-            return f"PR-{year}-{num + 1:05d}"
-        except:
-            return f"PR-{year}-00001"
+        return next_global_code(
+            self.db, Procurement.procurement_no, f"PR-{year}-",
+            0x46504F0001000000 + year,
+        )
 
     def _convert_to_kg(self, quantity: Decimal, unit: str) -> Decimal:
         """

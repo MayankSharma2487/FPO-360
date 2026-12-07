@@ -58,6 +58,7 @@ class UserUpdate(BaseModel):
 
 class PasswordResetResponse(BaseModel):
     message: str
+    temporary_password: str
 
 
 # ==========================================

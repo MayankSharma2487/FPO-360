@@ -75,7 +75,7 @@ class ReportsService:
             if typ == "Income": result["revenue"] += -net
             elif typ == "Expense": result["expenses"] += net
             elif key == "CASH_IN_HAND": result["cash"] += net
-            elif key == "BANK_DEFAULT": result["bank"] += net
+            elif subtype == "BANK" or key == "BANK_DEFAULT": result["bank"] += net
             elif key == "ACCOUNTS_RECEIVABLE": result["receivables"] += net
             elif key == "ACCOUNTS_PAYABLE_FARMERS": result["payables"] += -net
         result["net_position"] = result["revenue"] - result["expenses"]

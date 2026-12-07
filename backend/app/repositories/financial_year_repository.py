@@ -28,6 +28,14 @@ class FinancialYearRepository:
             query = query.filter(FinancialYear.id != exclude_id)
         return query.first()
 
+    def by_date(self, organization_id: int, for_date):
+        """Return the financial year containing the given date."""
+        return self.db.query(FinancialYear).filter(
+            FinancialYear.organization_id == organization_id,
+            FinancialYear.start_date <= for_date,
+            FinancialYear.end_date >= for_date,
+        ).first()
+
     def has_entries_outside(self, organization_id: int, year_id: int, start_date, end_date):
         return self.db.query(JournalEntry.id).filter(JournalEntry.organization_id == organization_id,
             JournalEntry.financial_year_id == year_id,

@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import api from '../services/api'
 import { useAuth } from '../context/AuthContext'
-import { procurementService } from '../services/procurementService'
 
 interface ManagerData {
   farmer_registrations: number
@@ -71,20 +70,8 @@ export default function ManagerDashboard() {
   useEffect(() => {
     const loadDashboardData = async () => {
       try {
-        // Fetch both the dashboard metrics and the actual procurements concurrently
-        const [dashboardRes, procurementsRes] = await Promise.all([
-          api.get<ManagerData>('/dashboard/manager'),
-          procurementService.getProcurements().catch(() => ({ data: [] })) // Safe fallback if procurements fail
-        ]);
-
-        // Calculate the actual active procurements count
-        const activeProcurementsCount = procurementsRes.data.filter((p: any) => p.is_active).length;
-
-        // Merge the actual procurement count into the dashboard data
-        setData({
-          ...dashboardRes.data,
-          procurement_activities: activeProcurementsCount
-        });
+        const dashboardRes = await api.get<ManagerData>('/dashboard/manager');
+        setData(dashboardRes.data);
       } catch (err) {
         setError('Could not load Manager dashboard data.');
       } finally {
@@ -146,7 +133,7 @@ export default function ManagerDashboard() {
                 <span className="stat-label">{card.label}</span>
               </div>
               <div className="stat-value" style={{ color: card.accent }}>
-                {data?.[card.key] ?? 0}
+                {data?.[card.key] ?? '—'}
               </div>
               <div className="stat-description">{card.description}</div>
               <div className="stat-accent-bar" style={{ background: card.accent }} />

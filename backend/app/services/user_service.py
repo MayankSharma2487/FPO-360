@@ -1,4 +1,5 @@
 from fastapi import HTTPException, status
+import secrets
 from sqlalchemy.orm import Session
 
 from app.models.user import User
@@ -26,6 +27,8 @@ class UserService:
             raise HTTPException(status_code=403, detail="Insufficient permissions")
 
     def create_user(self, payload: UserCreate, current_user: User) -> User:
+        if payload.role_name == "Super Admin":
+            raise HTTPException(status_code=403, detail="Super Admin accounts cannot be created through user management")
         if current_user.role.name == "FPO Admin":
             if payload.role_name in ["Super Admin", "FPO Admin"]:
                 raise HTTPException(status_code=403, detail="Cannot create privileged roles")
@@ -66,6 +69,13 @@ class UserService:
             user.full_name = payload.full_name
         if payload.email:
             user.email = payload.email
+        if payload.role_name:
+            role = self.role_repo.get_by_name(payload.role_name)
+            if not role:
+                raise HTTPException(status_code=404, detail="Role not found")
+            if role.name == "Super Admin" or (current_user.role.name == "FPO Admin" and role.name == "FPO Admin"):
+                raise HTTPException(status_code=403, detail="Cannot assign this privileged role")
+            user.role_id = role.id
         return self.user_repo.update(user)
 
     def toggle_user_status(self, user_id: int, is_active: bool, current_user: User) -> User:
@@ -80,11 +90,10 @@ class UserService:
         if not user:
             raise HTTPException(status_code=404, detail="User not found")
         self._check_permission(current_user, user)
-        # Temporary password logic (in production send via email)
-        temp_password = "TempPass123!"
+        temp_password = secrets.token_urlsafe(18)
         user.password = hash_password(temp_password)
         self.user_repo.update(user)
-        return {"message": "Password reset successful. Temporary password generated."}
+        return {"message": "Password reset successful. Copy this temporary password now; it will not be shown again.", "temporary_password": temp_password}
 
     def assign_role_to_user(self, user_id: int, role_id: int, current_user: User) -> User:
         user = self.user_repo.get_by_id(user_id)
@@ -96,7 +105,7 @@ class UserService:
         if not role:
             raise HTTPException(status_code=404, detail="Role not found")
 
-        if current_user.role.name == "FPO Admin" and role.name in ["Super Admin", "FPO Admin"]:
+        if role.name == "Super Admin" or (current_user.role.name == "FPO Admin" and role.name == "FPO Admin"):
             raise HTTPException(status_code=403, detail="Cannot assign privileged roles")
 
         return self.user_repo.update_role(user, role.id)

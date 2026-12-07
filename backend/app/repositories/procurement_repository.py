@@ -81,6 +81,12 @@ class ProcurementRepository:
     def count_by_organization(self, organization_id: int) -> int:
         return self.db.query(Procurement).filter(Procurement.organization_id == organization_id).count()
 
+    def count_active_by_organization(self, organization_id: int) -> int:
+        return self.db.query(Procurement).filter(
+            Procurement.organization_id == organization_id,
+            Procurement.is_active.is_(True),
+        ).count()
+
     def total_quantity(self) -> float:
         result = self.db.scalar(select(func.sum(Procurement.quantity)))
         return float(result) if result else 0.0

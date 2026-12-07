@@ -68,6 +68,13 @@ class CropMasterRepository:
     def count_all(self) -> int:
         return self.db.query(CropMaster).count()
 
+    def count_visible_for_organization(self, organization_id: int) -> int:
+        return self.db.query(CropMaster).filter(
+            CropMaster.is_active.is_(True),
+            CropMaster.item_type == ItemType.AGRICULTURAL_COMMODITY.value,
+            or_(CropMaster.organization_id.is_(None), CropMaster.organization_id == organization_id),
+        ).count()
+
     def update(self, crop: CropMaster, data: dict) -> CropMaster:
         for key, value in data.items():
             if value is not None:

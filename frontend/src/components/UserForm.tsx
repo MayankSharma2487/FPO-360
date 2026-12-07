@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { UserRoleSelector } from './UserRoleSelector';
+import { userService } from '../services/userService';
+import { getApiErrorMessage } from '../utils/errors';
 
 interface User {
   id?: number;
@@ -28,20 +30,45 @@ export const UserForm: React.FC<UserFormProps> = ({ initialData, onSuccess, onCa
     is_active:       initialData?.is_active ?? true,
   });
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
   const set = (field: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
     setFormData(prev => ({ ...prev, [field]: e.target.value }));
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setError('');
     setLoading(true);
-    try { onSuccess(); } catch (err) { console.error(err); } finally { setLoading(false); }
+    try {
+      if (initialData?.id) {
+        await userService.updateUser(initialData.id, {
+          full_name: formData.full_name,
+          email: formData.email,
+          role_name: formData.role_name,
+        });
+        if (initialData.is_active !== formData.is_active) {
+          await userService.toggleStatus(initialData.id, formData.is_active);
+        }
+      } else {
+        await userService.createUser({
+          full_name: formData.full_name,
+          email: formData.email,
+          password: formData.password,
+          role_name: formData.role_name,
+          ...(isSuperAdmin ? { organization_id: formData.organization_id } : {}),
+        });
+      }
+      onSuccess();
+    } catch (err) {
+      setError(getApiErrorMessage(err, isEdit ? 'Unable to update user' : 'Unable to create user'));
+    } finally { setLoading(false); }
   };
 
   const isEdit = !!initialData?.id;
 
   return (
     <form onSubmit={handleSubmit} className="form-grid form-grid--single" style={{ gap: '14px' }}>
+      {error && <div className="error-banner" role="alert">{error}</div>}
 
       <div className="form-group">
         <label className="form-label">Full Name <span style={{ color: 'var(--red)' }}>*</span></label>
@@ -76,7 +103,7 @@ export const UserForm: React.FC<UserFormProps> = ({ initialData, onSuccess, onCa
         </div>
       )}
 
-      <div className="form-group" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', background: 'var(--bg-elevated)', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-light)' }}>
+      {isEdit && <div className="form-group" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', background: 'var(--bg-elevated)', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-light)' }}>
         <div>
           <div className="form-label" style={{ marginBottom: 0 }}>Account Status</div>
           <div className="form-hint" style={{ marginTop: 2 }}>{formData.is_active ? 'User can log in' : 'Login disabled'}</div>
@@ -99,7 +126,7 @@ export const UserForm: React.FC<UserFormProps> = ({ initialData, onSuccess, onCa
             transition: 'left 0.2s', display: 'block'
           }} />
         </button>
-      </div>
+      </div>}
 
       <div className="form-actions" style={{ marginTop: '6px' }}>
         <button type="button" className="btn btn-ghost" onClick={onCancel}>Cancel</button>
