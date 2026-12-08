@@ -9,6 +9,7 @@ import Organizations from './pages/Organizations';
 import Users from './pages/Users';
 import Villages from './pages/Villages';
 import Farmers from './pages/Farmers';
+import FarmerDetails from './pages/FarmerDetails';
 import Shareholders from './pages/Shareholders';
 import CropMasters from './pages/CropMasters';
 import FarmerCrops from './pages/FarmerCrops';
@@ -81,6 +82,7 @@ export default function App() {
             <Route path="villages" element={<Villages />} />
 
             <Route path="farmers" element={<Farmers />} />
+            <Route path="farmers/:id" element={<FarmerDetails />} />
 
             <Route path="shareholders" element={<Shareholders />} />
 

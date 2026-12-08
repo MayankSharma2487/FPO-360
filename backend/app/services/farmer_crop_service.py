@@ -21,8 +21,12 @@ class FarmerCropService:
             payload.organization_id = current_user.organization_id
 
         farmer = self.farmer_repo.get_by_id(payload.farmer_id)
-        if not farmer or (current_user.role.name != "Super Admin" and farmer.organization_id != payload.organization_id):
+        if not farmer:
             raise HTTPException(status_code=403, detail="Invalid farmer")
+        if current_user.role.name == "Super Admin" and payload.organization_id is None:
+            payload.organization_id = farmer.organization_id
+        if farmer.organization_id != payload.organization_id:
+            raise HTTPException(status_code=403, detail="Farmer and Farmer Crop must belong to the same organization")
 
         crop = self.crop_repo.get_active_commodity(
             payload.crop_id,
@@ -40,6 +44,8 @@ class FarmerCropService:
             raise HTTPException(status_code=404, detail="Record not found")
         if current_user.role.name != "Super Admin" and record.organization_id != current_user.organization_id:
             raise HTTPException(status_code=403, detail="Access denied")
+        if record.farmer and record.farmer.organization_id != record.organization_id:
+            raise HTTPException(status_code=409, detail="Farmer Crop has an inconsistent organization relationship")
         update_data = payload.model_dump(exclude_unset=True)
         return self.repo.update(record, update_data)
 
@@ -49,6 +55,8 @@ class FarmerCropService:
             raise HTTPException(status_code=404, detail="Record not found")
         if current_user.role.name != "Super Admin" and record.organization_id != current_user.organization_id:
             raise HTTPException(status_code=403, detail="Access denied")
+        if record.farmer and record.farmer.organization_id != record.organization_id:
+            raise HTTPException(status_code=409, detail="Farmer Crop has an inconsistent organization relationship")
         if is_active and not self.crop_repo.get_active_commodity(
             record.crop_id,
             None if current_user.role.name == "Super Admin" else record.organization_id,
@@ -63,10 +71,14 @@ class FarmerCropService:
         if current_user.role.name == "Super Admin":
             farmer_crops = self.repo.list_all()
         else:
+            if current_user.organization_id is None:
+                raise HTTPException(status_code=403, detail="Farmer Crop access requires an organization assignment")
             farmer_crops = self.repo.list_all(current_user.organization_id)
 
         result = []
         for fc in farmer_crops:
+            if fc.farmer and fc.farmer.organization_id != fc.organization_id:
+                raise HTTPException(status_code=409, detail="Farmer Crop has an inconsistent organization relationship")
             if not fc.crop or fc.crop.item_type != ItemType.AGRICULTURAL_COMMODITY.value:
                 continue
             data = {
