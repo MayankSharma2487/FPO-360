@@ -11,6 +11,9 @@ class OrganizationCreate(BaseModel):
     fssai_number: Optional[str] = None
     state: Optional[str] = None
     district: Optional[str] = None
+    state_id: Optional[int] = Field(None, ge=1)
+    district_id: Optional[int] = Field(None, ge=1)
+    block_id: Optional[int] = Field(None, ge=1)
 
 
 class OrganizationUpdate(BaseModel):
@@ -21,6 +24,9 @@ class OrganizationUpdate(BaseModel):
     fssai_number: Optional[str] = None
     state: Optional[str] = None
     district: Optional[str] = None
+    state_id: Optional[int] = Field(None, ge=1)
+    district_id: Optional[int] = Field(None, ge=1)
+    block_id: Optional[int] = Field(None, ge=1)
 
 
 class OrganizationResponse(BaseModel):
@@ -32,6 +38,9 @@ class OrganizationResponse(BaseModel):
     fssai_number: Optional[str] = None
     state: Optional[str] = None
     district: Optional[str] = None
+    state_id: Optional[int] = None
+    district_id: Optional[int] = None
+    block_id: Optional[int] = None
 
     class Config:
         from_attributes = True

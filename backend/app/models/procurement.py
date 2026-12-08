@@ -12,7 +12,7 @@ class Procurement(Base):
     procurement_no = Column(String(30), unique=True, nullable=False, index=True)  # PR-2026-00001
     procurement_date = Column(DateTime(timezone=True), nullable=False)
 
-    farmer_id = Column(Integer, ForeignKey("farmers.id", ondelete="CASCADE"), nullable=False)
+    farmer_id = Column(Integer, ForeignKey("farmers.id", ondelete="RESTRICT"), nullable=False)
     crop_id = Column(Integer, ForeignKey("crop_masters.id", ondelete="CASCADE"), nullable=False)
     organization_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False)
 

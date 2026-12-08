@@ -12,6 +12,9 @@ interface Organization {
   fssai_number: string | null;
   state: string | null;
   district: string | null;
+  state_id?: number | null;
+  district_id?: number | null;
+  block_id?: number | null;
 }
 
 export default function Organizations() {

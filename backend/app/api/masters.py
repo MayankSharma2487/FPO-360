@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.database.database import get_db
@@ -7,8 +7,12 @@ from app.services.master_location_service import MasterLocationService
 from app.schemas.master_location import (
     MasterStateResponse,
     MasterDistrictResponse,
-    MasterBlockResponse
+    MasterBlockResponse,
+    MasterGramPanchayatResponse,
+    MasterGramPanchayatCreate,
+    MasterGramPanchayatUpdate,
 )
+from app.auth.dependencies import require_roles
 
 router = APIRouter(
     prefix="/masters",
@@ -43,3 +47,49 @@ def get_blocks(
 ):
     service = MasterLocationService(db)
     return service.get_blocks_by_district(district_id)
+
+
+@router.get("/gram-panchayats", response_model=list[MasterGramPanchayatResponse])
+def get_gram_panchayats(
+    block_id: int,
+    organization_id: int | None = Query(None, ge=1),
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user)
+):
+    service = MasterLocationService(db)
+    return service.get_gram_panchayats_by_block(block_id, current_user, organization_id)
+
+
+@router.post("/gram-panchayats", response_model=MasterGramPanchayatResponse, status_code=status.HTTP_201_CREATED)
+def create_gram_panchayat(
+    payload: MasterGramPanchayatCreate,
+    organization_id: int | None = Query(None, ge=1),
+    db: Session = Depends(get_db),
+    current_user=Depends(require_roles("Super Admin", "FPO Admin", "Manager")),
+):
+    service = MasterLocationService(db)
+    return service.create_gram_panchayat(payload, current_user, organization_id)
+
+
+@router.put("/gram-panchayats/{gp_id}", response_model=MasterGramPanchayatResponse)
+def update_gram_panchayat(
+    gp_id: int,
+    payload: MasterGramPanchayatUpdate,
+    organization_id: int | None = Query(None, ge=1),
+    db: Session = Depends(get_db),
+    current_user=Depends(require_roles("Super Admin", "FPO Admin", "Manager")),
+):
+    service = MasterLocationService(db)
+    return service.update_gram_panchayat(gp_id, payload, current_user, organization_id)
+
+
+@router.patch("/gram-panchayats/{gp_id}/status", response_model=MasterGramPanchayatResponse)
+def toggle_gram_panchayat_status(
+    gp_id: int,
+    is_active: bool,
+    organization_id: int | None = Query(None, ge=1),
+    db: Session = Depends(get_db),
+    current_user=Depends(require_roles("Super Admin", "FPO Admin", "Manager")),
+):
+    service = MasterLocationService(db)
+    return service.toggle_gram_panchayat_status(gp_id, is_active, current_user, organization_id)

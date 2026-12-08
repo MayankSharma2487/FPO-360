@@ -14,7 +14,7 @@ class Payment(Base):
     id = Column(Integer, primary_key=True, index=True)
     payment_no = Column(String, unique=True, index=True, nullable=True) # Populated after flush
     organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False)
-    farmer_id = Column(Integer, ForeignKey("farmers.id"), nullable=False)
+    farmer_id = Column(Integer, ForeignKey("farmers.id", ondelete="RESTRICT"), nullable=False)
     procurement_id = Column(Integer, ForeignKey("procurements.id"), nullable=False)
     
     amount = Column(Float, nullable=False)
