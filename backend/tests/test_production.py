@@ -19,7 +19,7 @@ from app.models.customer import Customer
 from app.models.inventory import InventoryBalance, InventoryLedger
 from app.models.organization import Organization
 from app.models.production import ProductionInput, ProductionRecord
-from app.schemas.production import ProductionCreate
+from app.schemas.production import ProductionCreate, ProductionReverse
 from app.schemas.sale import SaleCreate
 from app.services.production_service import ProductionService
 from app.services.inventory_posting_service import InventoryPostingService, StockEvent
@@ -83,6 +83,7 @@ class ProductionTests(unittest.TestCase):
                 {"item_id": package_id, "quantity": Decimal(packaging), "unit": BaseUnit.PCS},
             ],
             wastage_quantity=Decimal(wastage), wastage_unit=BaseUnit.PCS,
+            wastage_reason="Damaged pouches" if Decimal(wastage) > 0 else None,
             notes="Test production",
         )
 
@@ -211,14 +212,51 @@ class ProductionTests(unittest.TestCase):
             ],
             "wastage_quantity": "1",
             "wastage_unit": "PCS",
+            "wastage_reason": "Torn pouch",
             "notes": "API contract",
         })
         self.assertEqual(201, response.status_code, response.text)
+        self.assertEqual("true", response.headers.get("Deprecation"))
         production_id = response.json()["id"]
         self.assertEqual(200, client.get("/production/").status_code)
         detail = client.get(f"/production/{production_id}")
         self.assertEqual(200, detail.status_code)
         self.assertEqual(2, len(detail.json()["inputs"]))
+
+    # ------------------------------------------- legacy endpoint regression
+    def test_legacy_create_goes_through_draft_lifecycle(self):
+        result = self.service.create(self.payload(), self.user, "legacy-lifecycle")
+        record = self.db.get(ProductionRecord, result["id"])
+        self.assertEqual("POSTED", record.status)
+        self.assertEqual("PROCESSING", record.kind)
+        self.assertIsNotNone(record.posted_at)
+        self.assertEqual("Damaged pouches", record.wastage_reason)
+        keys = {row.idempotency_key for row in self.db.query(InventoryLedger).filter(
+            InventoryLedger.reference_type == "PRODUCTION", InventoryLedger.reference_id == record.id)}
+        self.assertEqual(3, len(keys))
+        self.assertTrue(all(k.startswith(f"PRODUCTION:{record.id}:") for k in keys))
+
+    def test_legacy_create_requires_wastage_reason(self):
+        before = self.db.query(ProductionRecord).count()
+        with self.assertRaises(HTTPException) as caught:
+            self.service.create(self.payload().model_copy(update={"wastage_reason": None}), self.user, "no-reason")
+        self.assertEqual(422, caught.exception.status_code)
+        self.assertEqual(before, self.db.query(ProductionRecord).count())
+        # Zero wastage needs no reason.
+        ok = self.service.create(self.payload(wastage="0"), self.user, "zero-wastage")
+        self.assertEqual("POSTED", ok["status"])
+
+    def test_legacy_created_record_can_be_reversed(self):
+        finished_before = self._ledger_sum(3)
+        raw_before = self._ledger_sum(1)
+        result = self.service.create(self.payload(), self.user, "legacy-reverse")
+        reversed_ = self.service.reverse(result["id"], ProductionReverse(reason="Entered twice"), self.user)
+        self.assertEqual("REVERSED", reversed_["status"])
+        self.assertEqual(finished_before, self._ledger_sum(3))
+        self.assertEqual(raw_before, self._ledger_sum(1))
+        retry = self.service.create(self.payload(), self.user, "legacy-reverse")
+        self.assertEqual(result["id"], retry["id"])
+        self.assertEqual("REVERSED", retry["status"])
 
     def _ledger_sum(self, item_id):
         from sqlalchemy import case, func
