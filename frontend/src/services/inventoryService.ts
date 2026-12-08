@@ -61,7 +61,38 @@ export interface InventoryReconciliationEntry {
   difference: DecimalValue;
 }
 
+export interface InventoryAvailabilityRow {
+  item_id: number;
+  item_name: string;
+  item_type: ItemType;
+  base_unit: BaseUnit;
+  opening: DecimalValue;
+  inward: DecimalValue;
+  outward: DecimalValue;
+  available: DecimalValue;
+}
+
+export interface PaginatedInventoryAvailability {
+  items: InventoryAvailabilityRow[];
+  total: number;
+  page: number;
+  page_size: number;
+  opening_balance_note: string;
+}
+
+export interface InventoryAvailabilityParams {
+  page?: number;
+  page_size?: number;
+  search?: string;
+  item_type?: ItemType | '';
+  in_stock?: boolean;
+}
+
 export const inventoryService = {
+  getAvailability: (params: InventoryAvailabilityParams) => {
+    const clean = Object.fromEntries(Object.entries(params).filter(([, value]) => value !== '' && value != null));
+    return api.get<PaginatedInventoryAvailability>('/inventory/availability', { params: clean });
+  },
   getBalances: () => api.get<InventoryBalance[]>('/inventory/balances'),
   getLedgerEntries: () => api.get<InventoryLedgerEntry[]>('/inventory/ledger'),
   getLedger: (itemId: number) => api.get<InventoryLedgerEntry[]>(`/inventory/${itemId}/ledger`),

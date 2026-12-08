@@ -22,6 +22,10 @@ from app.models.crop_master import CropMaster
 from app.models.customer import Customer
 from app.models.farmer import Farmer
 from app.models.inventory import InventoryBalance, InventoryCreateRequest, InventoryLedger
+from app.models.master_block import MasterBlock
+from app.models.master_district import MasterDistrict
+from app.models.master_gram_panchayat import MasterGramPanchayat
+from app.models.master_state import MasterState
 from app.models.organization import Organization
 from app.models.procurement import Procurement
 from app.models.sale import Sale
@@ -57,7 +61,11 @@ class PostgreSQLInventoryTests(unittest.TestCase):
         with self.engine.connect() as conn:
             conn.exec_driver_sql(f'CREATE SCHEMA "{self.schema}"')
             conn.exec_driver_sql(f'SET search_path TO "{self.schema}"')
+            # Organization/Village reference the geography masters.
+            for master in (MasterState, MasterDistrict, MasterBlock):
+                master.__table__.create(conn)
             Organization.__table__.create(conn)
+            MasterGramPanchayat.__table__.create(conn)
             Village.__table__.create(conn)
             CropMaster.__table__.create(conn)
             Farmer.__table__.create(conn)

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.database.database import get_db
@@ -9,7 +9,9 @@ from app.schemas.inventory import (
     InventoryLedgerResponse,
     InventoryBalanceResponse,
     InventoryReconciliationResponse,
+    PaginatedInventoryAvailability,
 )
+from app.domain.item_catalogue import ItemType
 from app.services.inventory_service import InventoryService
 
 router = APIRouter(prefix="/inventory", tags=["Inventory"])
@@ -41,6 +43,19 @@ def list_ledger(
     ),
 ):
     return InventoryService(db).list_ledger(current_user)
+
+
+@router.get("/availability", response_model=PaginatedInventoryAvailability)
+def stock_availability(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=1, le=100),
+    search: str | None = Query(None, max_length=100),
+    item_type: ItemType | None = None,
+    in_stock: bool | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("FPO Admin", "Manager", "Accountant", "Viewer")),
+):
+    return InventoryService(db).availability(current_user, page, page_size, search, item_type, in_stock)
 
 
 @router.get("/{crop_id}/ledger", response_model=list[InventoryLedgerResponse])
