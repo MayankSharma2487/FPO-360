@@ -13,6 +13,7 @@ from app.models.procurement import Procurement
 from app.models.sale import Sale
 from app.models.crop_master import CropMaster
 from app.models.village import Village
+from app.models.master_gram_panchayat import MasterGramPanchayat
 from app.models.financial_year import FinancialYear
 
 
@@ -86,12 +87,31 @@ class ReportsRepository:
     def farmers(self, org, filters, page, size):
         proc = self.db.query(Procurement.farmer_id.label("fid"), func.count(Procurement.id).label("count"), func.coalesce(func.sum(Procurement.quantity), 0).label("quantity"), func.coalesce(func.sum(Procurement.total_amount), 0).label("value")).filter(Procurement.organization_id == org, Procurement.is_active.is_(True)).group_by(Procurement.farmer_id).subquery()
         pays = self.db.query(Payment.farmer_id.label("fid"), func.coalesce(func.sum(Payment.amount), 0).label("paid")).filter(Payment.organization_id == org, Payment.is_active.is_(True)).group_by(Payment.farmer_id).subquery()
-        q = self.db.query(Farmer, Village.village_name, proc.c.count, proc.c.quantity, proc.c.value, pays.c.paid).outerjoin(Village, (Village.id == Farmer.village_id) & (Village.organization_id == org)).outerjoin(proc, proc.c.fid == Farmer.id).outerjoin(pays, pays.c.fid == Farmer.id).filter(Farmer.organization_id == org)
+        q = self.db.query(Farmer, Village.village_name, MasterGramPanchayat.gram_panchayat_name, proc.c.count, proc.c.quantity, proc.c.value, pays.c.paid).outerjoin(Village, (Village.id == Farmer.village_id) & (Village.organization_id == org)).outerjoin(MasterGramPanchayat, MasterGramPanchayat.id == Village.gram_panchayat_id).outerjoin(proc, proc.c.fid == Farmer.id).outerjoin(pays, pays.c.fid == Farmer.id).filter(Farmer.organization_id == org)
         if filters.get("status") is not None: q = q.filter(Farmer.is_active.is_(filters["status"]))
         if filters.get("search"):
             term = f"%{filters['search']}%"
-            q = q.filter(or_(Farmer.farmer_code.ilike(term), Farmer.farmer_name.ilike(term), Farmer.mobile_number.ilike(term), Village.village_name.ilike(term)))
+            q = q.filter(or_(Farmer.farmer_code.ilike(term), Farmer.farmer_name.ilike(term), Farmer.mobile_number.ilike(term), Village.village_name.ilike(term), MasterGramPanchayat.gram_panchayat_name.ilike(term)))
         return self._page(q.order_by(Farmer.farmer_name), page, size)
+
+    def villages(self, org, filters, page, size):
+        q = self.db.query(
+            Village, MasterGramPanchayat.gram_panchayat_name,
+        ).outerjoin(
+            MasterGramPanchayat,
+            (MasterGramPanchayat.id == Village.gram_panchayat_id)
+            & (MasterGramPanchayat.organization_id == org),
+        ).filter(Village.organization_id == org)
+        if filters.get("status") is not None:
+            q = q.filter(Village.is_active.is_(filters["status"]))
+        if filters.get("search"):
+            term = f"%{filters['search'].strip()}%"
+            q = q.filter(or_(
+                Village.village_code.ilike(term), Village.village_name.ilike(term),
+                Village.state.ilike(term), Village.district.ilike(term),
+                Village.block.ilike(term), MasterGramPanchayat.gram_panchayat_name.ilike(term),
+            ))
+        return self._page(q.order_by(Village.village_name, Village.id), page, size)
 
     def finance_balances(self, org):
         fy = self.db.query(FinancialYear).filter(FinancialYear.organization_id == org, FinancialYear.is_current.is_(True)).first()

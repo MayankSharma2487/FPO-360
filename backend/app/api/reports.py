@@ -61,6 +61,12 @@ def farmers(status: str | None = None, search: str | None = None, page: int = Qu
     return _output(ReportsService(db).get_farmer_report(user, {"status": active, "search": search}, page, page_size), export)
 
 
+@router.get("/villages", response_model=ReportPage)
+def villages(status: str | None = None, search: str | None = None, page: int = Query(1, ge=1), page_size: int = Query(25, ge=1, le=500), export: bool = False, db: Session = Depends(get_db), user: User = Depends(require_roles(*READ))):
+    active = None if status is None else status.lower() == "active"
+    return _output(ReportsService(db).get_village_report(user, {"status": active, "search": search}, page, page_size), export)
+
+
 @router.get("/finance-summary")
 def finance_summary(db: Session = Depends(get_db), user: User = Depends(require_roles(*READ))):
     return ReportsService(db).get_finance_summary(user)
