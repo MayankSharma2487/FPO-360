@@ -9,7 +9,7 @@ class FarmerCrop(Base):
 
     id = Column(Integer, primary_key=True, index=True)
 
-    farmer_id = Column(Integer, ForeignKey("farmers.id", ondelete="CASCADE"), nullable=False)
+    farmer_id = Column(Integer, ForeignKey("farmers.id", ondelete="RESTRICT"), nullable=False)
     crop_id = Column(Integer, ForeignKey("crop_masters.id", ondelete="CASCADE"), nullable=False)
     organization_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False)
 

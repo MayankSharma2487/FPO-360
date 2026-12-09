@@ -1,8 +1,8 @@
-from fastapi import APIRouter, Depends, status, HTTPException
+from fastapi import APIRouter, Depends, Query, status, HTTPException
 from sqlalchemy.orm import Session
 
 from app.database.database import get_db
-from app.schemas.farmer import FarmerCreate, FarmerUpdate, FarmerResponse
+from app.schemas.farmer import FarmerCreate, FarmerUpdate, FarmerResponse, FarmerDetailResponse, PaginatedFarmers
 from app.services.farmer_service import FarmerService
 from app.auth.dependencies import get_current_user, require_roles
 from app.models.user import User
@@ -32,20 +32,35 @@ def list_farmers(
     return service.list_farmers(current_user)
 
 
-@router.get("/{farmer_id}", response_model=FarmerResponse)
+@router.get("/paginated", response_model=PaginatedFarmers)
+def list_farmers_paginated(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=1, le=200),
+    search: str | None = None,
+    village_id: int | None = None,
+    is_active: bool | None = None,
+    gender: str | None = None,
+    is_shareholder: bool | None = None,
+    farmer_category: str | None = None,
+    organization_id: int | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("Super Admin", "FPO Admin", "Manager", "Accountant", "Viewer")),
+):
+    return FarmerService(db).paginated_farmers(
+        current_user, page=page, page_size=page_size, search=search,
+        village_id=village_id, is_active=is_active, gender=gender,
+        is_shareholder=is_shareholder, farmer_category=farmer_category,
+        organization_id=organization_id,
+    )
+
+
+@router.get("/{farmer_id}", response_model=FarmerDetailResponse)
 def get_farmer(
     farmer_id: int,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles("Super Admin", "FPO Admin", "Manager", "Accountant", "Viewer"))
 ):
-    service = FarmerService(db)
-    farmer = service.repo.get_by_id(farmer_id)
-    if not farmer:
-        raise HTTPException(status_code=404, detail="Farmer not found")
-    if current_user.role.name != "Super Admin" and farmer.organization_id != current_user.organization_id:
-        raise HTTPException(status_code=403, detail="Access denied")
-    farmer.village_name = farmer.village.village_name if farmer.village else None
-    return farmer
+    return FarmerService(db).farmer_details(farmer_id, current_user)
 
 
 @router.put("/{farmer_id}", response_model=FarmerResponse)

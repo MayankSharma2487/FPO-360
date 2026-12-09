@@ -1,263 +1,341 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { RoleGuard } from '../components/RoleGuard';
 import { ShareholderForm } from '../components/ShareholderForm';
-import { shareholderService } from '../services/shareholderService';
+import {
+  shareholderService,
+  type EligibleFarmer,
+  type Shareholder,
+  type ShareholderSummary,
+} from '../services/shareholderService';
+import { villageService } from '../services/villageService';
 import { ActionsMenu } from '../components/ActionsMenu';
 import { useAuth } from '../context/AuthContext';
 import { getApiErrorMessage } from '../utils/errors';
+import { formatRupees } from '../utils/shareholderCapital.js';
 
-interface Shareholder {
-  id: number;
-  shareholder_no: string;
-  share_certificate_no?: string;
-  share_count: number;
-  share_value: number;
-  total_share_capital: number;
-  joining_date: string;
-  is_active: boolean;
-  farmer_id: number;
-  farmer_name: string;
-  farmer_mobile?: string;
-  organization_id: number;
-  created_at: string;
-  updated_at?: string;
+const READ_ROLES = ['Super Admin', 'FPO Admin', 'Manager', 'Accountant', 'Viewer'];
+const WRITE_ROLES = ['Super Admin', 'FPO Admin', 'Manager'];
+const PAGE_SIZE = 25;
+
+function formatDate(value: string | null | undefined): string {
+  if (!value) return '—';
+  const [year, month, day] = value.slice(0, 10).split('-');
+  return year && month && day ? `${day}/${month}/${year}` : value;
 }
 
 export default function Shareholders() {
+  const { user } = useAuth();
+  const role = user?.role?.name;
+  const canManage = WRITE_ROLES.includes(role || '');
+
   const [shareholders, setShareholders] = useState<Shareholder[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+
   const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [villageFilter, setVillageFilter] = useState('');
+  const [villages, setVillages] = useState<{ id: number; village_name: string }[]>([]);
+
+  const [summary, setSummary] = useState<ShareholderSummary | null>(null);
+  const [summaryError, setSummaryError] = useState<string | null>(null);
+
+  const [eligibleFarmers, setEligibleFarmers] = useState<EligibleFarmer[]>([]);
+  const [farmersLoading, setFarmersLoading] = useState(false);
+  const [farmersError, setFarmersError] = useState<string | null>(null);
+
   const [showForm, setShowForm] = useState(false);
-  const [editingShareholder, setEditingShareholder] = useState<Partial<Shareholder> | null>(null);
+  const [editing, setEditing] = useState<Shareholder | null>(null);
+  const [viewing, setViewing] = useState<Shareholder | null>(null);
+  const [viewLoading, setViewLoading] = useState(false);
 
-  const getInitials = (name: string) => {
-    if (!name) return '?';
-    return name
-      .split(' ')
-      .map(n => n[0])
-      .join('')
-      .toUpperCase()
-      .slice(0, 2);
-  };
+  // Ignore responses from superseded list requests (fast typing / paging).
+  const listRequest = useRef(0);
 
-  const loadShareholders = async () => {
+  const loadShareholders = useCallback(async () => {
+    const requestId = ++listRequest.current;
     setLoading(true);
-    setError(null);
     try {
-      const res = await shareholderService.getShareholders();
-      setShareholders(res.data);
-    } catch (err: any) {
+      const { data } = await shareholderService.getShareholdersPage({
+        page,
+        page_size: PAGE_SIZE,
+        search: search.trim() || undefined,
+        is_active: statusFilter === '' ? undefined : statusFilter === 'true',
+        village_id: villageFilter ? Number(villageFilter) : undefined,
+      });
+      if (requestId !== listRequest.current) return;
+      setShareholders(data.items);
+      setTotal(data.total);
+      setError(null);
+    } catch (err) {
+      if (requestId !== listRequest.current) return;
       setError(getApiErrorMessage(err, 'Failed to load shareholders'));
     } finally {
-      setLoading(false);
+      if (requestId === listRequest.current) setLoading(false);
     }
-  };
+  }, [page, search, statusFilter, villageFilter]);
 
-  useEffect(() => {
-    loadShareholders();
+  const loadSummary = useCallback(async () => {
+    try {
+      setSummary((await shareholderService.getSummary()).data);
+      setSummaryError(null);
+    } catch (err) {
+      setSummaryError(getApiErrorMessage(err, 'Failed to load shareholder summary'));
+    }
   }, []);
 
-  const filtered = shareholders.filter(s =>
-    (s.farmer_name ?? '').toLowerCase().includes(search.toLowerCase()) ||
-    (s.shareholder_no ?? '').toLowerCase().includes(search.toLowerCase()) ||
-    (s.farmer_mobile ?? '').includes(search)
-  );
+  const loadEligibleFarmers = useCallback(async () => {
+    if (!canManage) return;
+    setFarmersLoading(true);
+    try {
+      setEligibleFarmers((await shareholderService.getEligibleFarmers()).data);
+      setFarmersError(null);
+    } catch (err) {
+      setEligibleFarmers([]);
+      setFarmersError(getApiErrorMessage(err, 'Failed to load eligible farmers'));
+    } finally {
+      setFarmersLoading(false);
+    }
+  }, [canManage]);
 
-  const handleEdit = (shareholder: Shareholder) => {
-    setEditingShareholder(shareholder);
+  useEffect(() => { loadShareholders(); }, [loadShareholders]);
+  useEffect(() => { loadSummary(); }, [loadSummary]);
+  useEffect(() => {
+    villageService.getVillages().then((res) => setVillages(Array.isArray(res.data) ? res.data : [])).catch(() => setVillages([]));
+  }, []);
+
+  const resetPage = <T,>(setter: (value: T) => void, value: T) => { setter(value); setPage(1); };
+
+  const flash = (message: string) => {
+    setSuccess(message);
+    setTimeout(() => setSuccess(null), 3000);
+  };
+
+  const refreshAll = async () => {
+    await Promise.all([loadShareholders(), loadSummary(), loadEligibleFarmers()]);
+  };
+
+  const startCreate = () => {
+    setEditing(null);
+    setShowForm(true);
+    loadEligibleFarmers();
+  };
+
+  const startEdit = (shareholder: Shareholder) => {
+    setViewing(null);
+    setEditing(shareholder);
     setShowForm(true);
   };
 
-  const handleToggle = async (id: number, currentActive: boolean) => {
-    if (!confirm(`Are you sure you want to ${currentActive ? 'disable' : 'enable'} this shareholder?`)) return;
+  const openDetails = async (shareholder: Shareholder) => {
+    setViewing(shareholder);
+    setViewLoading(true);
     try {
-      await shareholderService.toggleStatus(id, !currentActive);
-      setSuccess(`Shareholder ${currentActive ? 'disabled' : 'enabled'} successfully`);
-      setTimeout(() => setSuccess(null), 3000);
-      loadShareholders();
+      setViewing((await shareholderService.getShareholder(shareholder.id)).data);
     } catch (err) {
-      setError('Failed to update status');
+      setError(getApiErrorMessage(err, 'Failed to load shareholder details'));
+    } finally {
+      setViewLoading(false);
     }
   };
 
-  const activeCount = shareholders.filter(s => s.is_active).length;
-  const { user } = useAuth();
+  const handleToggle = async (shareholder: Shareholder) => {
+    const next = !shareholder.is_active;
+    const verb = next ? 'activate' : 'deactivate';
+    if (!window.confirm(`Are you sure you want to ${verb} shareholder ${shareholder.shareholder_no}?`)) return;
+    try {
+      const { data: updated } = await shareholderService.toggleStatus(shareholder.id, next);
+      if (viewing?.id === shareholder.id) setViewing(updated);
+      flash(`Shareholder ${next ? 'activated' : 'deactivated'} successfully`);
+      await refreshAll();
+    } catch (err) {
+      setError(getApiErrorMessage(err, `Failed to ${verb} shareholder`));
+    }
+  };
 
-  const isSuperAdmin =
-    user?.role?.name === 'Super Admin';
+  const closeForm = () => { setShowForm(false); setEditing(null); };
+
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const hasFilters = Boolean(search || statusFilter || villageFilter);
+
+  const kpis = [
+    { label: 'Total Shareholders', value: summary ? String(summary.total_shareholders) : '—', description: 'All registered shareholders' },
+    { label: 'Active Shareholders', value: summary ? String(summary.active_shareholders) : '—', description: summary ? `${summary.inactive_shareholders} inactive` : '' },
+    { label: 'Total Shares', value: summary ? summary.total_shares.toLocaleString('en-IN') : '—', description: 'Shares held by all shareholders' },
+    { label: 'Total Share Capital (₹)', value: summary ? formatRupees(summary.total_share_capital) : '—', description: 'Share count × share value' },
+  ];
 
   return (
-    <RoleGuard allowedRoles={['Super Admin', 'FPO Admin']}>
+    <RoleGuard allowedRoles={READ_ROLES}>
       <div className="page-wrapper">
         <div className="page-header">
           <div>
             <h2 className="page-title">Shareholders</h2>
-            <p className="page-subtitle">Manage shareholder records</p>
+            <p className="page-subtitle">Register farmers as shareholders and manage share capital</p>
           </div>
           <div className="flex items-center gap-4">
-            <div className="page-count-badge">
-              {activeCount} of {shareholders.length} active
-            </div>
-            <button 
-              onClick={() => { setEditingShareholder(null); setShowForm(true); }} 
-              className="btn btn-primary"
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <line x1="12" y1="5" x2="12" y2="19"/>
-                <line x1="5" y1="12" x2="19" y2="12"/>
-              </svg>
-              New Shareholder
-            </button>
+            <div className="page-count-badge">{total} records</div>
+            {canManage && <button onClick={startCreate} className="btn btn-primary">Register Shareholder</button>}
           </div>
         </div>
 
-        <div className="table-toolbar">
-          <input
-            type="text"
-            className="search-input"
-            placeholder="Search shareholders by farmer name or mobile..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
+        {summaryError && <div className="error-banner" role="alert">{summaryError}</div>}
+        <div className="kpi-grid">
+          {kpis.map((kpi) => (
+            <div key={kpi.label} className="kpi-card">
+              <div className="kpi-value">{kpi.value}</div>
+              <div className="kpi-label">{kpi.label}</div>
+              {kpi.description && <div className="kpi-description">{kpi.description}</div>}
+            </div>
+          ))}
         </div>
 
-        {error && <div className="error-banner">{error}</div>}
-        {success && <div className="success-banner">{success}</div>}
+        <div className="table-toolbar farmer-filters">
+          <input
+            type="search"
+            className="search-input"
+            placeholder="Search by name, mobile, shareholder or certificate no..."
+            value={search}
+            onChange={(e) => resetPage(setSearch, e.target.value)}
+          />
+          <select aria-label="Filter by status" className="form-select" value={statusFilter} onChange={(e) => resetPage(setStatusFilter, e.target.value)}>
+            <option value="">All statuses</option>
+            <option value="true">Active</option>
+            <option value="false">Inactive</option>
+          </select>
+          <select aria-label="Filter by village" className="form-select" value={villageFilter} onChange={(e) => resetPage(setVillageFilter, e.target.value)}>
+            <option value="">All villages</option>
+            {villages.map((v) => <option key={v.id} value={v.id}>{v.village_name}</option>)}
+          </select>
+        </div>
+
+        {error && <div className="error-banner" role="alert">{error}</div>}
+        {success && <div className="success-banner" role="status">{success}</div>}
 
         {loading ? (
-          <div className="table-skeleton">
-            {Array.from({ length: 5 }).map((_, i) => (
-              <div key={i} className="skeleton-row" />
-            ))}
+          <div className="table-skeleton">{Array.from({ length: 5 }).map((_, i) => <div key={i} className="skeleton-row" />)}</div>
+        ) : (
+          <div className="table-wrapper"><div className="table-scroll"><table className="data-table">
+            <thead>
+              <tr>
+                <th>Farmer</th><th>Shareholder No</th><th>Certificate No</th><th>Mobile</th><th>Village</th>
+                <th className="text-right">Shares</th><th className="text-right">Share Value</th><th className="text-right">Share Capital</th>
+                <th>Status</th><th className="text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shareholders.length === 0 ? (
+                <tr><td colSpan={10} className="empty-row">{hasFilters ? 'No shareholders match these filters.' : 'No shareholders found.'}</td></tr>
+              ) : shareholders.map((sh) => (
+                <tr key={sh.id}>
+                  <td className="primary-cell">{sh.farmer_name || '—'}</td>
+                  <td><span className="mono-tag">{sh.shareholder_no}</span></td>
+                  <td>{sh.share_certificate_no || '—'}</td>
+                  <td>{sh.farmer_mobile || '—'}</td>
+                  <td>{sh.village_name || '—'}</td>
+                  <td className="text-right">{sh.share_count.toLocaleString('en-IN')}</td>
+                  <td className="text-right">{formatRupees(sh.share_value)}</td>
+                  <td className="text-right">{formatRupees(sh.total_share_capital)}</td>
+                  <td><span className={`status-pill ${sh.is_active ? 'status-pill--active' : 'status-pill--inactive'}`}>{sh.is_active ? 'Active' : 'Inactive'}</span></td>
+                  <td className="text-right"><ActionsMenu actions={[
+                    { label: 'View Details', onClick: () => openDetails(sh) },
+                    ...(canManage ? [{ label: 'Edit', onClick: () => startEdit(sh) }] : []),
+                    ...(canManage ? [{
+                      label: sh.is_active ? 'Deactivate' : 'Activate',
+                      variant: sh.is_active ? 'danger' as const : 'success' as const,
+                      onClick: () => handleToggle(sh),
+                    }] : []),
+                  ]} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table></div></div>
+        )}
+
+        <div className="table-toolbar" style={{ justifyContent: 'space-between' }}>
+          <span>Page {page} of {pageCount}</span>
+          <div className="flex gap-2">
+            <button className="btn btn-secondary" disabled={loading || page <= 1} onClick={() => setPage((current) => current - 1)}>Previous</button>
+            <button className="btn btn-secondary" disabled={loading || page >= pageCount} onClick={() => setPage((current) => current + 1)}>Next</button>
           </div>
-        ) : error && shareholders.length === 0 ? null : (
-          <div className="table-wrapper">
-            <div className="table-scroll">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th className="w-12">#</th>
-                    <th>Farmer Name</th>
-                    <th>SH No</th>
-                    <th>Mobile</th>
-                    <th>Share Count</th>
-                    <th>Share Value</th>
-                    <th>Status</th>
-                    <th className="w-20 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filtered.length === 0 ? (
-                    <tr>
-                      <td colSpan={8} className="empty-row">
-                        {search ? 'No matching shareholders found.' : 'No shareholders found.'}
-                      </td>
-                    </tr>
-                  ) : (
-                    filtered.map((s, idx) => (
-                      <tr key={s.id} className="hover:bg-[#1a2233]">
-                        <td className="row-num">{idx + 1}</td>
-                        <td>
-                          <div className="user-cell">
-                            <div 
-                              className="mini-avatar"
-                              style={{
-                                background: `rgba(74, 222, 128, 0.133)`,
-                                color: `rgb(74, 222, 128)`
-                              }}
-                            >
-                              {getInitials(s.farmer_name ?? '')}
-                            </div>
-                            <span className="primary-cell font-medium">{s.farmer_name ?? '—'}</span>
-                          </div>
-                        </td>
-                        <td><span className="mono-tag">{s.shareholder_no ?? '—'}</span></td>
-                        <td className="text-sm text-gray-400">{s.farmer_mobile ?? '—'}</td>
-                        <td className="text-sm font-medium">{s.share_count}</td>
-                        <td className="text-sm text-gray-400">₹{Number(s.share_value).toFixed(2)}</td>
-                        <td>
-                          <span className={`status-pill ${s.is_active ? 'status-pill--active' : 'status-pill--inactive'}`}>
-                            {s.is_active ? 'Active' : 'Inactive'}
-                          </span>
-                        </td>
-                        <td className="text-right">
-                          <div style={{ display: 'inline-flex' }}>
-                            <ActionsMenu
-                              actions={[
-                                {
-                                  label: 'Edit',
-                                  icon: (
-                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                                      <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
-                                      <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
-                                    </svg>
-                                  ),
-                                  onClick: () => handleEdit(s),
-                                },
-                                {
-                                  label: s.is_active ? 'Disable' : 'Enable',
-                                  variant: s.is_active ? 'danger' : 'success',
-                                  icon: (
-                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                                      {s.is_active ? (
-                                        <>
-                                          <circle cx="12" cy="12" r="10"/>
-                                          <line x1="8" y1="12" x2="16" y2="12"/>
-                                        </>
-                                      ) : (
-                                        <>
-                                          <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
-                                          <polyline points="22 4 12 14.01 9 11.01"/>
-                                        </>
-                                      )}
-                                    </svg>
-                                  ),
-                                  onClick: () => handleToggle(s.id, s.is_active),
-                                },
-                              ]}
-                            />
-                          </div>
-                        </td>
-                      </tr>
-                    ))
+        </div>
+
+        {viewing && (
+          <div className="modal-overlay" onClick={() => setViewing(null)}>
+            <div className="modal-card modal-card--lg" onClick={(e) => e.stopPropagation()}>
+              <div className="modal-header">
+                <div>
+                  <div className="modal-title">Shareholder {viewing.shareholder_no}</div>
+                  <p className="modal-subtitle">{viewLoading ? 'Loading latest details…' : 'Shareholder details'}</p>
+                </div>
+                <button className="modal-close" onClick={() => setViewing(null)} aria-label="Close">×</button>
+              </div>
+              <div className="modal-body">
+                <div className="detail-grid">
+                  {[
+                    ['Farmer', viewing.farmer_name || '—'],
+                    ['Farmer Code', viewing.farmer_code || '—'],
+                    ['Mobile', viewing.farmer_mobile || '—'],
+                    ['Village', viewing.village_name || '—'],
+                    ['Shareholder No', viewing.shareholder_no],
+                    ['Certificate No', viewing.share_certificate_no || '—'],
+                    ['Joining Date', formatDate(viewing.joining_date)],
+                    ['Share Count', viewing.share_count.toLocaleString('en-IN')],
+                    ['Share Value', formatRupees(viewing.share_value)],
+                    ['Total Share Capital', formatRupees(viewing.total_share_capital)],
+                    ['Status', viewing.is_active ? 'Active' : 'Inactive'],
+                    ['Farmer Status', viewing.farmer_is_active == null ? '—' : viewing.farmer_is_active ? 'Active' : 'Inactive'],
+                  ].map(([label, value]) => (
+                    <div key={label} className="detail-field">
+                      <span className="detail-label">{label}</span>
+                      <span>{value}</span>
+                    </div>
+                  ))}
+                </div>
+                <div className="flex gap-3 pt-4">
+                  <button type="button" className="btn btn-ghost flex-1" onClick={() => setViewing(null)}>Close</button>
+                  {canManage && (
+                    <button type="button" className="btn btn-primary flex-1" disabled={viewLoading} onClick={() => startEdit(viewing)}>Edit</button>
                   )}
-                </tbody>
-              </table>
+                </div>
+              </div>
             </div>
           </div>
         )}
 
-        {showForm && (
-          <div className="modal-overlay" onClick={() => setShowForm(false)}>
+        {showForm && canManage && (
+          <div className="modal-overlay" onClick={closeForm}>
             <div className="modal-card modal-card--lg" onClick={(e) => e.stopPropagation()}>
               <div className="modal-header">
                 <div>
-                  <div className="modal-title">{editingShareholder?.id ? 'Edit Shareholder' : 'New Shareholder'}</div>
-                  <p className="modal-subtitle">
-                    {editingShareholder?.id ? 'Update shareholder details' : 'Add a new shareholder'}
-                  </p>
+                  <div className="modal-title">{editing ? 'Edit Shareholder' : 'Register Shareholder'}</div>
+                  <p className="modal-subtitle">{editing ? `Update ${editing.shareholder_no}` : 'Register an active farmer as a shareholder'}</p>
                 </div>
-                <button className="modal-close" onClick={() => setShowForm(false)}>✕</button>
+                <button className="modal-close" onClick={closeForm} aria-label="Close">×</button>
               </div>
               <div className="modal-body">
                 <ShareholderForm
-                  initialData={editingShareholder}
-                  isSuperAdmin={isSuperAdmin}
-                  onSubmit={async (data) => {
-                    if (editingShareholder?.id) {
-                      await shareholderService.updateShareholder(editingShareholder.id, data);
-                      setSuccess('Shareholder updated successfully');
-                    } else {
-                      await shareholderService.createShareholder(data);
-                      setSuccess('Shareholder created successfully');
-                    }
-                    setShowForm(false);
-                    setTimeout(() => setSuccess(null), 3000);
-                    loadShareholders();
+                  key={editing ? `edit-${editing.id}` : 'create'}
+                  initialData={editing}
+                  eligibleFarmers={eligibleFarmers}
+                  farmersLoading={farmersLoading}
+                  farmersError={farmersError}
+                  onCreate={async (payload) => {
+                    const { data: created } = await shareholderService.createShareholder(payload);
+                    closeForm();
+                    flash(`Shareholder ${created.shareholder_no} registered successfully`);
+                    await refreshAll();
                   }}
-                  onCancel={() => setShowForm(false)}
+                  onUpdate={async (id, payload) => {
+                    await shareholderService.updateShareholder(id, payload);
+                    closeForm();
+                    flash('Shareholder updated successfully');
+                    await refreshAll();
+                  }}
+                  onCancel={closeForm}
                 />
               </div>
             </div>

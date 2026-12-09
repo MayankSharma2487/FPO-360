@@ -1,5 +1,5 @@
 from typing import List, Optional
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func
 
 from app.models.village import Village
@@ -15,14 +15,26 @@ class VillageRepository:
         self.db.refresh(village)
         return village
 
-    def get_by_id(self, village_id: int) -> Optional[Village]:
-        return self.db.query(Village).filter(Village.id == village_id).first()
+    def get_by_id(self, village_id: int, organization_id: int | None = None) -> Optional[Village]:
+        query = self.db.query(Village).options(joinedload(Village.gram_panchayat)).filter(Village.id == village_id)
+        if organization_id is not None:
+            query = query.filter(Village.organization_id == organization_id)
+        return query.first()
 
     def get_by_code(self, village_code: str) -> Optional[Village]:
         return self.db.query(Village).filter(Village.village_code == village_code).first()
 
+    def get_duplicate(self, gram_panchayat_id: int, village_name: str, exclude_id: int | None = None):
+        query = self.db.query(Village).filter(
+            Village.gram_panchayat_id == gram_panchayat_id,
+            func.lower(func.trim(Village.village_name)) == village_name.strip().lower(),
+        )
+        if exclude_id is not None:
+            query = query.filter(Village.id != exclude_id)
+        return query.first()
+
     def list_all(self, organization_id: Optional[int] = None) -> List[Village]:
-        query = self.db.query(Village)
+        query = self.db.query(Village).options(joinedload(Village.gram_panchayat))
         if organization_id is not None:
             query = query.filter(Village.organization_id == organization_id)
         return query.all()

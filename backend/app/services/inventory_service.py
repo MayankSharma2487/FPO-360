@@ -62,6 +62,43 @@ class InventoryService:
             "updated_at": movement.updated_at,
         }
 
+    def availability(self, current_user, page=1, page_size=25, search=None, item_type=None, in_stock=None):
+        """Paginated stock availability derived only from posted movements."""
+        rows = self.list_balances(current_user)
+        term = (search or "").strip().lower()
+        if term:
+            rows = [row for row in rows if term in row["item_name"].lower()]
+        if item_type is not None:
+            rows = [row for row in rows if row["item_type"] == item_type.value]
+        if in_stock is True:
+            rows = [row for row in rows if row["current_balance"] > 0]
+        elif in_stock is False:
+            rows = [row for row in rows if row["current_balance"] <= 0]
+        total = len(rows)
+        start = (page - 1) * page_size
+        return {
+            "items": [
+                {
+                    "item_id": row["item_id"],
+                    "item_name": row["item_name"],
+                    "item_type": row["item_type"],
+                    "base_unit": row["base_unit"],
+                    "opening": Decimal("0"),
+                    "inward": row["total_in"],
+                    "outward": row["total_out"],
+                    "available": row["current_balance"],
+                }
+                for row in rows[start:start + page_size]
+            ],
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "opening_balance_note": (
+                "No opening-balance convention is configured; opening is 0 and all posted "
+                "movements are shown as inward or outward."
+            ),
+        }
+
     def list_balances(self, current_user):
         if current_user.role.name not in READ_ROLES:
             raise HTTPException(403, "Not authorized to view inventory")
@@ -110,11 +147,13 @@ class InventoryService:
             result = quantity
         else:
             raise HTTPException(400, f"Unsupported conversion from {input_unit.value} to {base_unit.value}")
-        if not result.is_finite() or result <= 0 or result.as_tuple().exponent < -6:
+        # Stored NUMERIC(18,6) values carry trailing zeros (5000.000000 G);
+        # only significant digits count toward the 6-decimal limit.
+        if not result.is_finite() or result <= 0 or result.normalize().as_tuple().exponent < -6:
             raise HTTPException(400, "Converted quantity must be positive and fit 6 decimal places")
         if base_unit == BaseUnit.PCS and result != result.to_integral_value():
             raise HTTPException(400, "PCS quantities must be whole numbers")
-        return result
+        return result.quantize(Decimal("0.000001"))
 
     def adjust_stock(
         self, payload: InventoryAdjustRequest, current_user, idempotency_key: str,

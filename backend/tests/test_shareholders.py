@@ -5,7 +5,7 @@ whole organisation because the response schema required fields that the model
 and migration 0005 define as nullable.
 """
 import unittest
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -19,6 +19,7 @@ from app.database.database import Base, get_db
 from app.models.farmer import Farmer
 from app.models.organization import Organization
 from app.models.shareholder import Shareholder
+from app.models.village import Village
 
 
 class ShareholderApiTests(unittest.TestCase):
@@ -48,8 +49,13 @@ class ShareholderApiTests(unittest.TestCase):
             ])
             db.flush()
             db.add_all([
+                Village(id=1, village_code="V-1", village_name="Rampur", district="D", state="S",
+                        organization_id=1),
+            ])
+            db.flush()
+            db.add_all([
                 Farmer(id=1, farmer_code="F-1", farmer_name="Ramesh Kumar", mobile_number="9876500001",
-                       organization_id=1),
+                       organization_id=1, village_id=1),
                 Farmer(id=2, farmer_code="F-2", farmer_name="Sunita Devi", mobile_number="9876500002",
                        organization_id=1),
                 Farmer(id=3, farmer_code="F-3", farmer_name="Inactive Person", mobile_number="9876500003",
@@ -57,7 +63,13 @@ class ShareholderApiTests(unittest.TestCase):
                 Farmer(id=4, farmer_code="F-4", farmer_name="Other Org Farmer", mobile_number="9876500004",
                        organization_id=2),
                 Farmer(id=5, farmer_code="F-5", farmer_name="New Shareholder", mobile_number="9876500005",
+                       organization_id=1, village_id=1),
+                Farmer(id=6, farmer_code="F-6", farmer_name="Asha Eligible", mobile_number="9876500006",
                        organization_id=1),
+                Farmer(id=7, farmer_code="F-7", farmer_name="Dormant Farmer", mobile_number="9876500007",
+                       organization_id=1, is_active=False),
+                Farmer(id=8, farmer_code="F-8", farmer_name="Other Org Eligible", mobile_number="9876500008",
+                       organization_id=2),
             ])
             db.flush()
             db.add_all([
@@ -182,7 +194,9 @@ class ShareholderApiTests(unittest.TestCase):
         self.assertEqual(201, response.status_code, response.text)
         body = response.json()
         self.assertIsNone(body["share_certificate_no"])
-        self.assertIsNone(body["joining_date"])
+        # Joining date is mandatory and defaults to today when omitted.
+        self.assertEqual(date.today().isoformat(), body["joining_date"])
+        self.assertEqual("300.00", body["total_share_capital"])
         self.assertEqual(1, body["organization_id"])
         self.assertTrue(body["shareholder_no"].startswith("SH-"))
 
@@ -249,6 +263,193 @@ class ShareholderApiTests(unittest.TestCase):
 
         self.assertEqual(403, response.status_code)
 
+
+    # ------------------------------------------------------------ registration
+    def _create(self, **overrides):
+        payload = {"farmer_id": 5, "share_count": 4, "share_value": "25.50",
+                   "joining_date": "2026-11-01", "is_active": True}
+        payload.update(overrides)
+        return self.client.post("/shareholders/", json=payload)
+
+    def test_create_generates_unique_number_and_ignores_client_authority_fields(self):
+        response = self._create(shareholder_no="SH-HACK", organization_id=2,
+                                total_share_capital="1.00")
+
+        self.assertEqual(201, response.status_code, response.text)
+        body = response.json()
+        self.assertEqual("SH-00005", body["shareholder_no"])
+        self.assertEqual(1, body["organization_id"])
+        self.assertEqual("102.00", body["total_share_capital"])
+        self.assertEqual("2026-11-01", body["joining_date"])
+        self.assertEqual("Rampur", body["village_name"])
+
+    def test_create_rejects_duplicate_certificate_case_insensitively(self):
+        response = self._create(share_certificate_no="  cert-9 ")
+
+        self.assertEqual(409, response.status_code, response.text)
+        with Session(self.engine) as db:
+            self.assertIsNone(db.query(Shareholder).filter_by(farmer_id=5).first())
+            self.assertFalse(db.get(Farmer, 5).is_shareholder)
+
+    def test_blank_certificate_is_stored_as_null(self):
+        response = self._create(share_certificate_no="   ")
+
+        self.assertEqual(201, response.status_code, response.text)
+        self.assertIsNone(response.json()["share_certificate_no"])
+
+    def test_create_rejects_inactive_farmer(self):
+        response = self._create(farmer_id=7)
+
+        self.assertEqual(400, response.status_code, response.text)
+
+    def test_create_rejects_non_positive_share_value(self):
+        self.assertEqual(422, self._create(share_value="0").status_code)
+        self.assertEqual(422, self._create(share_count=-1).status_code)
+
+    def test_create_inactive_shareholder_keeps_farmer_flag_false(self):
+        response = self._create(is_active=False)
+
+        self.assertEqual(201, response.status_code, response.text)
+        with Session(self.engine) as db:
+            farmer = db.get(Farmer, 5)
+            self.assertFalse(farmer.is_shareholder)
+            self.assertEqual(response.json()["shareholder_no"], farmer.shareholder_no)
+
+    def test_super_admin_create_uses_farmer_organization(self):
+        self._login_as(None, role="Super Admin")
+
+        response = self._create(farmer_id=8, organization_id=1)
+
+        self.assertEqual(201, response.status_code, response.text)
+        self.assertEqual(2, response.json()["organization_id"])
+
+    # ---------------------------------------------------------- eligible list
+    def test_eligible_farmers_are_active_unregistered_and_org_scoped(self):
+        response = self.client.get("/shareholders/eligible-farmers?organization_id=2")
+
+        self.assertEqual(200, response.status_code, response.text)
+        rows = response.json()
+        self.assertEqual([6, 5], [row["id"] for row in rows])
+        by_id = {row["id"]: row for row in rows}
+        self.assertEqual("Rampur", by_id[5]["village_name"])
+        self.assertEqual("9876500005", by_id[5]["mobile_number"])
+
+    def test_eligible_farmers_refresh_after_registration(self):
+        self.assertEqual(201, self._create().status_code)
+
+        rows = self.client.get("/shareholders/eligible-farmers").json()
+
+        self.assertEqual([6], [row["id"] for row in rows])
+
+    def test_viewer_cannot_load_eligible_farmers(self):
+        self._login_as(1, role="Viewer")
+
+        self.assertEqual(403, self.client.get("/shareholders/eligible-farmers").status_code)
+
+    # --------------------------------------------------- list/search/summary
+    def test_paginated_list_search_filters_and_scope(self):
+        page = self.client.get("/shareholders/paginated?page=1&page_size=2").json()
+        self.assertEqual(3, page["total"])
+        self.assertEqual([3, 2], [row["id"] for row in page["items"]])
+
+        page2 = self.client.get("/shareholders/paginated?page=2&page_size=2").json()
+        self.assertEqual([1], [row["id"] for row in page2["items"]])
+
+        for term in ("ramesh", "SH-00001", "cert-1", "9876500001", "f-1"):
+            found = self.client.get("/shareholders/paginated", params={"search": term}).json()
+            self.assertEqual([1], [row["id"] for row in found["items"]], term)
+
+        inactive = self.client.get("/shareholders/paginated?is_active=false").json()
+        self.assertEqual([3], [row["id"] for row in inactive["items"]])
+
+        by_village = self.client.get("/shareholders/paginated?village_id=1").json()
+        self.assertEqual([1], [row["id"] for row in by_village["items"]])
+
+        # Client-supplied organization_id is ignored for non-Super Admin users.
+        scoped = self.client.get("/shareholders/paginated?organization_id=2").json()
+        self.assertEqual({1}, {row["organization_id"] for row in scoped["items"]})
+
+    def test_paginated_rejects_oversized_page(self):
+        self.assertEqual(422, self.client.get("/shareholders/paginated?page_size=101").status_code)
+
+    def test_summary_counts_shares_and_capital_for_own_organization(self):
+        response = self.client.get("/shareholders/summary?organization_id=2")
+
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual({
+            "total_shareholders": 3,
+            "active_shareholders": 2,
+            "inactive_shareholders": 1,
+            "total_shares": 17,
+            "total_share_capital": "1600.00",
+        }, response.json())
+
+    def test_super_admin_summary_can_select_organization(self):
+        self._login_as(None, role="Super Admin")
+
+        body = self.client.get("/shareholders/summary?organization_id=2").json()
+
+        self.assertEqual(1, body["total_shareholders"])
+        self.assertEqual("70.00", body["total_share_capital"])
+
+    def test_accountant_and_viewer_can_read(self):
+        for role in ("Accountant", "Viewer"):
+            self._login_as(1, role=role)
+            self.assertEqual(200, self.client.get("/shareholders/paginated").status_code, role)
+            self.assertEqual(200, self.client.get("/shareholders/summary").status_code, role)
+            self.assertEqual(200, self.client.get("/shareholders/1").status_code, role)
+            self.assertEqual(403, self.client.put("/shareholders/1", json={"share_count": 2}).status_code, role)
+            self.assertEqual(403, self.client.patch("/shareholders/1/status?is_active=false").status_code, role)
+
+    def test_user_without_organization_cannot_read(self):
+        self._login_as(None, role="Viewer")
+
+        self.assertEqual(403, self.client.get("/shareholders/paginated").status_code)
+
+    # ------------------------------------------------------------------ update
+    def test_update_cannot_change_farmer(self):
+        response = self.client.put("/shareholders/1", json={"farmer_id": 5})
+
+        self.assertEqual(422, response.status_code)
+
+    def test_update_can_clear_certificate_and_rejects_duplicate(self):
+        duplicate = self.client.put("/shareholders/1", json={"share_certificate_no": "CERT-3"})
+        self.assertEqual(409, duplicate.status_code, duplicate.text)
+
+        cleared = self.client.put("/shareholders/1", json={"share_certificate_no": None})
+        self.assertEqual(200, cleared.status_code, cleared.text)
+        self.assertIsNone(cleared.json()["share_certificate_no"])
+
+        same = self.client.put("/shareholders/3", json={"share_certificate_no": "cert-3"})
+        self.assertEqual(200, same.status_code, same.text)
+
+    def test_update_rejects_null_required_fields(self):
+        for field in ("share_count", "share_value", "joining_date", "is_active"):
+            response = self.client.put("/shareholders/1", json={field: None})
+            self.assertEqual(400, response.status_code, field)
+
+    def test_update_status_mirrors_farmer_flag(self):
+        response = self.client.put("/shareholders/1", json={"is_active": False})
+
+        self.assertEqual(200, response.status_code, response.text)
+        with Session(self.engine) as db:
+            self.assertFalse(db.get(Farmer, 1).is_shareholder)
+
+    def test_cannot_activate_shareholder_of_inactive_farmer(self):
+        with Session(self.engine) as db:
+            db.get(Farmer, 3).is_active = False
+            db.commit()
+
+        response = self.client.patch("/shareholders/3/status?is_active=true")
+
+        self.assertEqual(400, response.status_code, response.text)
+
+    def test_cross_organization_update_is_forbidden(self):
+        self.assertEqual(403, self.client.put("/shareholders/4", json={"share_count": 2}).status_code)
+        self.assertEqual(403, self.client.patch("/shareholders/4/status?is_active=false").status_code)
+
+    def test_no_delete_endpoint(self):
+        self.assertEqual(405, self.client.delete("/shareholders/1").status_code)
 
 if __name__ == "__main__":
     unittest.main()

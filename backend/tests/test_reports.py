@@ -18,6 +18,7 @@ from app.models.financial_year import FinancialYear
 from app.models.inventory import InventoryBalance, InventoryLedger
 from app.models.journal import JournalEntry, JournalLine
 from app.models.license import License
+from app.models.master_gram_panchayat import MasterGramPanchayat
 from app.models.organization import Organization
 from app.models.payment import Payment
 from app.models.procurement import Procurement
@@ -34,6 +35,7 @@ class ReportsTests(unittest.TestCase):
         with cls.engine.begin() as conn:
             Organization.__table__.create(conn)
             Village.__table__.create(conn)
+            MasterGramPanchayat.__table__.create(conn)
             Farmer.__table__.create(conn)
             CropMaster.__table__.create(conn)
             Procurement.__table__.create(conn)
@@ -58,12 +60,19 @@ class ReportsTests(unittest.TestCase):
         self.db = Session(bind=self.connection, join_transaction_mode="create_savepoint")
         self.db.execute(text("INSERT INTO organizations(id, organization_name, registration_number) VALUES (1,'First','R1'), (2,'Other','R2')"))
         self.db.add_all([
+            MasterGramPanchayat(id=1, gram_panchayat_name="GP One", block_id=1, organization_id=1),
             Farmer(id=1, organization_id=1, farmer_code="F-1", farmer_name="Farmer One", mobile_number="9000000001", is_active=True, is_shareholder=True),
             Farmer(id=2, organization_id=2, farmer_code="F-2", farmer_name="Farmer Two", mobile_number="9000000002", is_active=True),
             CropMaster(id=1, crop_code="C-1", crop_name="Wheat"),
             Customer(id=1, organization_id=1, customer_code="CU-1", customer_name="Buyer One"),
             Customer(id=2, organization_id=2, customer_code="CU-2", customer_name="Buyer Two"),
         ])
+        self.db.flush()
+        self.db.add(Village(id=1, village_code="VIL-1", village_name="Village One", state="State One",
+                            district="District One", block="Block One", gram_panchayat_id=1,
+                            organization_id=1, pin_code="123456"))
+        self.db.flush()
+        self.db.get(Farmer, 1).village_id = 1
         self.db.flush()
         now = datetime(2025, 7, 1, tzinfo=timezone.utc)
         self.db.add_all([
@@ -119,6 +128,21 @@ class ReportsTests(unittest.TestCase):
         farmers = self.service.get_farmer_report(self.user, {}, 1, 25)
         self.assertEqual(["F-1"], [row["farmer_code"] for row in farmers["items"]])
         self.assertEqual(250, farmers["items"][0]["payment_total"])
+        self.assertEqual("GP One", farmers["items"][0]["gram_panchayat"])
+
+    def test_village_register_includes_organization_gp_and_is_tenant_scoped(self):
+        self.db.add_all([
+            Village(id=2, village_code="VIL-2", village_name="Other Village", state="Other State",
+                    district="Other District", block="Other Block", organization_id=2),
+        ])
+        self.db.flush()
+        report = self.service.get_village_report(self.user, {}, 1, 25)
+        self.assertEqual(1, report["total"])
+        self.assertEqual("GP One", report["items"][0]["gram_panchayat"])
+        self.assertEqual("123456", report["items"][0]["pin_code"])
+        self.assertEqual(1, report["summary"]["active"])
+        filtered = self.service.get_village_report(self.user, {"search": "GP One"}, 1, 25)
+        self.assertEqual(1, filtered["total"])
 
     def test_inventory_report_rejects_projection_mismatch_without_repair(self):
         balance = self.db.get(InventoryBalance, (1, 1))

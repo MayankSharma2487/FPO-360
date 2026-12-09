@@ -70,3 +70,24 @@ class InventoryReconciliationResponse(BaseModel):
     balance_quantity: Decimal
     ledger_quantity: Decimal
     difference: Decimal
+
+
+class InventoryAvailabilityRow(BaseModel):
+    item_id: int
+    item_name: str
+    item_type: ItemType
+    base_unit: BaseUnit
+    # No opening-balance convention exists yet: every movement since the first
+    # posting is counted as inward/outward, so opening is always 0.
+    opening: Decimal
+    inward: Decimal
+    outward: Decimal
+    available: Decimal
+
+
+class PaginatedInventoryAvailability(BaseModel):
+    items: list[InventoryAvailabilityRow]
+    total: int
+    page: int
+    page_size: int
+    opening_balance_note: str

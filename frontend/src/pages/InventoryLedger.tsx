@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import { RoleGuard } from '../components/RoleGuard';
 import { inventoryService, InventoryLedgerEntry, BaseUnit, DecimalValue } from '../services/inventoryService';
 import { getApiErrorMessage } from '../utils/errors';
+import { sourceLink } from '../utils/inventorySource';
 
 function formatDate(value: string): string {
   if (!value) return '—';
@@ -123,9 +124,11 @@ export default function InventoryLedger() {
                             <span className="mono-tag">{e.reverses_id ? 'REVERSAL' : e.reference_type}</span>
                         </td>
                         <td>
-                          {e.reference_id != null ? (
-                            <span className="mono-tag">#{e.reference_id}</span>
-                          ) : (
+                          {e.reference_id != null ? (() => {
+                            const href = sourceLink(e.reference_type, e.reference_id);
+                            const tag = <span className="mono-tag">#{e.reference_id}</span>;
+                            return href ? <Link to={href} title={`Open ${e.reference_type.toLowerCase()} record`}>{tag}</Link> : tag;
+                          })() : (
                             <span style={{ color: 'var(--text-muted)' }}>—</span>
                           )}
                         </td>

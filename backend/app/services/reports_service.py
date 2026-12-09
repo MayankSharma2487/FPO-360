@@ -3,6 +3,7 @@ from fastapi import HTTPException
 from app.repositories.reports_repository import ReportsRepository
 from app.repositories.inventory_repository import InventoryRepository
 from app.services.license_service import LicenseService
+from app.services.farmer_classification import ACRES_TO_HECTARES, classify_area_acres
 
 
 class ReportsService:
@@ -64,8 +65,22 @@ class ReportsService:
 
     def get_farmer_report(self, user, filters, page=1, page_size=25):
         _, total, raw = self.repo.farmers(self._org(user), filters, page, page_size)
-        full = [{"id": r[0].id, "farmer_code": r[0].farmer_code, "farmer_name": r[0].farmer_name, "mobile": r[0].mobile_number, "village": r[1], "registration_date": r[0].created_at, "status": "Active" if r[0].is_active else "Inactive", "is_shareholder": r[0].is_shareholder, "procurement_count": int(r[2] or 0), "procurement_quantity": float(r[3] or 0), "procurement_value": float(r[4] or 0), "payment_total": float(r[5] or 0)} for r in raw]
+        full = [{"id": r[0].id, "farmer_code": r[0].farmer_code, "farmer_name": r[0].farmer_name, "mobile": r[0].mobile_number, "village": r[1], "gram_panchayat": r[2], "farmer_category": classify_area_acres(r[0].total_cultivated_area_acres), "landholding_hectares": float(r[0].total_cultivated_area_acres * ACRES_TO_HECTARES) if r[0].total_cultivated_area_acres is not None else None, "registration_date": r[0].created_at, "status": "Active" if r[0].is_active else "Inactive", "is_shareholder": r[0].is_shareholder, "procurement_count": int(r[3] or 0), "procurement_quantity": float(r[4] or 0), "procurement_value": float(r[5] or 0), "payment_total": float(r[6] or 0)} for r in raw]
         return self._response(full[(page - 1) * page_size:page * page_size], full, total, page, page_size, {"farmers": total, "active": sum(r["status"] == "Active" for r in full), "procurement_value": sum(r["procurement_value"] for r in full), "payment_total": sum(r["payment_total"] for r in full)}, full)
+
+    def get_village_report(self, user, filters, page=1, page_size=25):
+        selected, total, raw = self.repo.villages(self._org(user), filters, page, page_size)
+        full = [{
+            "id": row[0].id, "village_code": row[0].village_code,
+            "village_name": row[0].village_name, "gram_panchayat": row[1],
+            "block": row[0].block, "district": row[0].district, "state": row[0].state,
+            "pin_code": row[0].pin_code,
+            "status": "Active" if row[0].is_active else "Inactive",
+        } for row in raw]
+        return self._response(
+            full[(page - 1) * page_size:page * page_size], full, total, page, page_size,
+            {"villages": total, "active": sum(row["status"] == "Active" for row in full)}, full,
+        )
 
     def get_finance_summary(self, user):
         rows = ReportsRepository(self.db).finance_balances(self._org(user))

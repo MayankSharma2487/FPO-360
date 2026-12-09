@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "description": "Explicit parent-scoped LGD code crosswalk for Ministry District spellings used by the FPO360 shared District master.",
+  "reference": "https://data.gov.in/catalog/local-government-directory-lgd",
+  "matching_rule": "Apply only when source State Code and District code match this entry and exactly one existing District with master_district_name exists under the already resolved State. Never match by fuzzy name.",
+  "aliases": [
+    {"state_code": "22", "district_code": "649", "ministry_district_name": "Balrampur", "master_district_name": "Balrampur-Ramanujganj"},
+    {"state_code": "22", "district_code": "645", "ministry_district_name": "Gariyaband", "master_district_name": "Gariaband"},
+    {"state_code": "22", "district_code": "760", "ministry_district_name": "Manendragarh Chirimiri Bharatpur", "master_district_name": "Manendragarh-Chirmiri-Bharatpur"},
+    {"state_code": "22", "district_code": "761", "ministry_district_name": "Mohla Manpur Ambagarh Chouki", "master_district_name": "Mohla-Manpur-Ambagarh Chowki"},
+    {"state_code": "20", "district_code": "327", "ministry_district_name": "East Singhbum", "master_district_name": "East Singhbhum"},
+    {"state_code": "20", "district_code": "332", "ministry_district_name": "Hazaribagh", "master_district_name": "Hazaribag"},
+    {"state_code": "20", "district_code": "341", "ministry_district_name": "Saraikela Kharsawan", "master_district_name": "Seraikela-Kharsawan"},
+    {"state_code": "29", "district_code": "524", "ministry_district_name": "Bagalkote", "master_district_name": "Bagalkot"},
+    {"state_code": "29", "district_code": "531", "ministry_district_name": "Chamaraja Nagara", "master_district_name": "Chamarajanagar"},
+    {"state_code": "29", "district_code": "630", "ministry_district_name": "Chikkaballapura", "master_district_name": "Chikkaballapur"},
+    {"state_code": "29", "district_code": "532", "ministry_district_name": "Chikkamagaluru", "master_district_name": "Chikmagalur"},
+    {"state_code": "29", "district_code": "530", "ministry_district_name": "Vijaypura", "master_district_name": "Vijayapura"},
+    {"state_code": "21", "district_code": "344", "ministry_district_name": "Anugul", "master_district_name": "Angul"},
+    {"state_code": "21", "district_code": "346", "ministry_district_name": "Baleshwar", "master_district_name": "Balasore"},
+    {"state_code": "21", "district_code": "351", "ministry_district_name": "Deogarh", "master_district_name": "Debagarh"},
+    {"state_code": "21", "district_code": "361", "ministry_district_name": "Keonjhar", "master_district_name": "Kendujhar"},
+    {"state_code": "36", "district_code": "686", "ministry_district_name": "Hanumakonda", "master_district_name": "Hanamkonda"},
+    {"state_code": "36", "district_code": "681", "ministry_district_name": "Jagitial", "master_district_name": "Jagtial"},
+    {"state_code": "36", "district_code": "689", "ministry_district_name": "Jangoan", "master_district_name": "Jangaon"},
+    {"state_code": "36", "district_code": "687", "ministry_district_name": "Jayashankar Bhupalapalli", "master_district_name": "Jayashankar Bhupalpally"},
+    {"state_code": "36", "district_code": "699", "ministry_district_name": "Komarambheem Asifabad", "master_district_name": "Kumuram Bheem Asifabad"},
+    {"state_code": "36", "district_code": "512", "ministry_district_name": "Mahabubnagar", "master_district_name": "Mahbubnagar"},
+    {"state_code": "19", "district_code": "321", "ministry_district_name": "Puruliya", "master_district_name": "Purulia"},
+    {"state_code": "19", "district_code": "311", "ministry_district_name": "Uttar Dinajpur (North Dinajpur)", "master_district_name": "Uttar Dinajpur"}
+  ]
+}

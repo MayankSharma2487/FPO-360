@@ -38,13 +38,7 @@ def get_village(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles("Super Admin", "FPO Admin", "Manager", "Accountant", "Viewer"))
 ):
-    service = VillageService(db)
-    village = service.repo.get_by_id(village_id)  # direct access for simplicity
-    if not village:
-        raise HTTPException(status_code=404, detail="Village not found")
-    if current_user.role.name != "Super Admin" and village.organization_id != current_user.organization_id:
-        raise HTTPException(status_code=403, detail="Access denied")
-    return village
+    return VillageService(db).get_village(village_id, current_user)
 
 
 @router.put("/{village_id}", response_model=VillageResponse)

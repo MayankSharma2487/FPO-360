@@ -12,6 +12,9 @@ interface Village {
   block?: string;
   district: string;
   state: string;
+  gram_panchayat_id?: number | null;
+  gram_panchayat_name?: string | null;
+  pin_code?: string | null;
   organization_id: number;
   is_active: boolean;
 }
@@ -19,6 +22,7 @@ interface Village {
 export default function Villages() {
   const { user } = useAuth();
   const isSuperAdmin = user?.role?.name === 'Super Admin';
+  const canManageLocations = ['Super Admin', 'FPO Admin', 'Manager'].includes(user?.role?.name || '');
   const [villages, setVillages] = useState<Village[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -66,9 +70,7 @@ export default function Villages() {
       }
       setShowForm(false);
       loadVillages();
-    } catch (err: any) {
-      alert(err?.response?.data?.detail || 'Operation failed');
-    }
+    } catch (err) { throw err; }
   };
 
   const handleToggle = async (id: number, currentActive: boolean) => {
@@ -89,7 +91,7 @@ export default function Villages() {
             <h2 className="page-title">Villages</h2>
             <p className="page-subtitle">Manage covered villages and clusters</p>
           </div>
-          <button onClick={handleCreate} className="btn btn-primary">+ New Village</button>
+          {canManageLocations && <button onClick={handleCreate} className="btn btn-primary">+ New Village</button>}
         </div>
 
         <div className="table-toolbar">
@@ -117,15 +119,17 @@ export default function Villages() {
                   <th>Village Code</th>
                   <th>Village Name</th>
                   <th>Block</th>
+                  <th>Gram Panchayat</th>
                   <th>District</th>
                   <th>State</th>
+                  <th>PIN</th>
                   <th>Status</th>
                   <th className="text-right">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {filtered.length === 0 ? (
-                  <tr><td colSpan={8} className="empty-row">No villages found.</td></tr>
+                  <tr><td colSpan={10} className="empty-row">No villages found.</td></tr>
                 ) : (
                   filtered.map((v, idx) => (
                     <tr key={v.id}>
@@ -133,21 +137,25 @@ export default function Villages() {
                       <td><span className="mono-tag">{v.village_code}</span></td>
                       <td className="primary-cell">{v.village_name}</td>
                       <td>{v.block || '—'}</td>
+                      <td>{v.gram_panchayat_name || 'Legacy / unmapped'}</td>
                       <td>{v.district}</td>
                       <td>{v.state}</td>
+                      <td>{v.pin_code || '—'}</td>
                       <td>
                         <span className={`status-pill ${v.is_active ? 'status-pill--active' : 'status-pill--inactive'}`}>
                           {v.is_active ? 'Active' : 'Inactive'}
                         </span>
                       </td>
                       <td className="text-right">
+                        {canManageLocations ? (
                         <VillageActionsMenu
                             villageId={v.id}
                             isActive={v.is_active}
                             onEdit={() => handleEdit(v)}
                             onToggleStatus={handleToggle}
                         />
-                        </td>
+                        ) : '—'}
+                      </td>
                     </tr>
                   ))
                 )}
@@ -171,6 +179,7 @@ export default function Villages() {
                   onSubmit={handleSubmit}
                   onCancel={() => setShowForm(false)}
                   isSuperAdmin={isSuperAdmin}
+                  canManageLocations={canManageLocations}
                 />
               </div>
             </div>
